@@ -4,8 +4,8 @@ type Schema = Record<string, any>;
 
 /**
  * Lists the properties in `data` that `schema` does not document, as JSON pointers.
- * Properties count as documented when the schema, any allOf member, or a oneOf/anyOf branch that
- * the value matches lists them. Objects with additionalProperties, patternProperties or no
+ * Properties count as documented when the schema, any allOf member, a oneOf/anyOf branch that
+ * the value matches, the then/else that applies or a dependentSchemas entry of a present property lists them. Objects with additionalProperties, patternProperties or no
  * properties at all are free-form and are not checked.
  *
  * This walks the data instead of adding `unevaluatedProperties: false` to schemas, because that
@@ -13,11 +13,16 @@ type Schema = Record<string, any>;
  */
 export function findUndocumentedProperties(spec: Spec, schema: unknown, data: unknown, at = ''): string[] {
   if (Array.isArray(data)) {
-    const itemSchemas = applicableSchemas(spec, schema, data).flatMap((applied) =>
-      applied.items !== null && typeof applied.items === 'object' ? [applied.items] : [],
-    );
-    if (itemSchemas.length === 0) return [];
-    return data.flatMap((item, index) => findUndocumentedProperties(spec, { allOf: itemSchemas }, item, `${at}/${index}`));
+    const applied = applicableSchemas(spec, schema, data);
+    return data.flatMap((item, index) => {
+      // A 3.1 tuple lists its first items in prefixItems; items covers the rest.
+      const itemSchemas = applied.flatMap((candidate) => {
+        const prefix = asArray(candidate.prefixItems);
+        const itemSchema = index < prefix.length ? prefix[index] : candidate.items;
+        return itemSchema !== null && typeof itemSchema === 'object' ? [itemSchema] : [];
+      });
+      return itemSchemas.length === 0 ? [] : findUndocumentedProperties(spec, { allOf: itemSchemas }, item, `${at}/${index}`);
+    });
   }
 
   if (data === null || typeof data !== 'object') {
@@ -51,7 +56,10 @@ export function findUndocumentedProperties(spec: Spec, schema: unknown, data: un
   return undocumented;
 }
 
-/** The schema itself, its allOf members, and the oneOf/anyOf branches the data matches, with $refs followed. */
+/**
+ * The schema itself, its allOf members, the oneOf/anyOf branches the data matches, the then or else
+ * that applies and the dependentSchemas of present properties, with $refs followed.
+ */
 function applicableSchemas(spec: Spec, schema: unknown, data: unknown, seen = new Set<unknown>()): Schema[] {
   let current = schema;
 
@@ -84,7 +92,27 @@ function applicableSchemas(spec: Spec, schema: unknown, data: unknown, seen = ne
     }
   }
 
+  // if/then/else: the if schema and then apply when the value passes if, else applies otherwise.
+  if (object.if !== undefined) {
+    const passes = matches(spec, object.if, data);
+    for (const applied of passes ? [object.if, object.then] : [object.else]) {
+      result.push(...applicableSchemas(spec, applied, data, seen));
+    }
+  }
+
+  // dependentSchemas apply for the properties the value has.
+  if (data !== null && typeof data === 'object' && object.dependentSchemas !== null && typeof object.dependentSchemas === 'object') {
+    for (const [name, dependent] of Object.entries(object.dependentSchemas)) {
+      if (Object.hasOwn(data, name)) result.push(...applicableSchemas(spec, dependent, data, seen));
+    }
+  }
+
   return result;
+}
+
+function matches(spec: Spec, schema: unknown, data: unknown): boolean {
+  if (typeof schema === 'boolean') return schema;
+  return schema !== null && typeof schema === 'object' && spec.compile(schema)(data);
 }
 
 function isOpen(schema: Schema): boolean {

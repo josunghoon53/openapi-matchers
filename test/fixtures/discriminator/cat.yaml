@@ -1,0 +1,7 @@
+type: object
+required: [petType, name, meow, lives]
+properties:
+  petType: { type: string }
+  name: { type: string }
+  meow: { type: boolean }
+  lives: { type: integer }

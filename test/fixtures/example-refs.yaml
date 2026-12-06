@@ -1,0 +1,34 @@
+# Example data that happens to contain "$ref" keys. They are data, not references.
+openapi: 3.1.0
+paths:
+  /things:
+    get:
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  default:
+                    $ref: '#/components/schemas/Thing'
+                default: { $ref: './missing-default.yaml' }
+                examples:
+                  - { $ref: './missing-schema-examples.yaml' }
+                const: { $ref: './missing-const.yaml' }
+                enum:
+                  - { $ref: './missing-enum.yaml' }
+              example: { $ref: './does-not-exist.yaml' }
+              examples:
+                inline:
+                  value: { $ref: './missing-value.yaml' }
+                shared:
+                  $ref: '#/components/examples/Shared'
+components:
+  schemas:
+    Thing:
+      type: string
+  examples:
+    Shared:
+      value: { $ref: './missing-shared-value.yaml' }

@@ -1,0 +1,17 @@
+# OpenAPI 3.0 has no $id in its Schema Object: references are resolved against the file only.
+openapi: 3.0.3
+paths: {}
+components:
+  schemas:
+    Pet:
+      $id: Pet
+      type: object
+      properties:
+        owner:
+          $ref: '#/components/schemas/Owner'
+    Owner:
+      type: object
+      required: [name]
+      properties:
+        name:
+          type: string

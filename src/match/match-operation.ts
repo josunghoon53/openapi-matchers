@@ -10,9 +10,10 @@ export type OperationLookup =
 
 /**
  * Finds the operation for a request. When several path templates match, the one with the most
- * literal segments wins (`/pets/mine` over `/pets/{id}`); on a tie, the first one in the spec.
- * A path item that is a `$ref` is followed with `resolveRef`. `base` is the server base path the
- * request came through ("" when it had none).
+ * literal segments wins (`/pets/mine` over `/pets/{id}`); on a tie, one that documents the
+ * request's method (issue #301), then the first one in the spec. A path item that is a `$ref` is
+ * followed with `resolveRef`. `base` is the server base path the request came through ("" when it
+ * had none).
  */
 export function matchOperation(
   document: OpenApiDocument,
@@ -23,30 +24,40 @@ export function matchOperation(
   const pathname = trimTrailingSlash(new URL(url, 'http://localhost').pathname);
   const paths = document.paths ?? {};
   const templates = Object.keys(paths);
-  let best: { template: string; base: string; literals: number } | undefined;
+  let best: Array<{ template: string; base: string }> = [];
+  let bestLiterals = -1;
 
   for (const { base, path } of requestPaths(document, url)) {
     for (const template of templates) {
       const literals = matchTemplate(template, path);
-      if (literals !== undefined && (best === undefined || literals > best.literals)) {
-        best = { template, base, literals };
+      if (literals === undefined || literals < bestLiterals) continue;
+      if (literals > bestLiterals) {
+        best = [];
+        bestLiterals = literals;
       }
+      best.push({ template, base });
     }
   }
 
-  if (best === undefined) {
+  if (best.length === 0) {
     return { kind: 'path-not-found', pathname, suggestion: closestTemplate(pathname, templates) };
   }
 
-  const pathItem = (deref(paths[best.template], resolveRef) ?? {}) as JsonObject;
-  const operation = pathItem[method.toLowerCase()];
+  const candidates = best.map(({ template, base }) => {
+    const pathItem = (deref(paths[template], resolveRef) ?? {}) as JsonObject;
+    const operation = pathItem[method.toLowerCase()];
+    return { template, base, pathItem, operation: operation !== null && typeof operation === 'object' ? (operation as JsonObject) : undefined };
+  });
+  const found = candidates.find((candidate) => candidate.operation !== undefined);
 
-  if (operation === undefined || operation === null || typeof operation !== 'object') {
-    const allowed = HTTP_METHODS.filter((name) => pathItem[name]).map((name) => name.toUpperCase());
-    return { kind: 'method-not-allowed', pathTemplate: best.template, base: best.base, allowed };
+  if (found === undefined) {
+    // Every tied template could have been meant, so the methods of all of them are listed.
+    const { template, base } = candidates[0]!;
+    const allowed = HTTP_METHODS.filter((name) => candidates.some(({ pathItem }) => pathItem[name])).map((name) => name.toUpperCase());
+    return { kind: 'method-not-allowed', pathTemplate: template, base, allowed };
   }
 
-  return { kind: 'matched', pathTemplate: best.template, base: best.base, method: method.toUpperCase(), operation };
+  return { kind: 'matched', pathTemplate: found.template, base: found.base, method: method.toUpperCase(), operation: found.operation! };
 }
 
 /**
@@ -65,19 +76,52 @@ export function requestPaths(document: OpenApiDocument, url: string): Array<{ ba
   return paths;
 }
 
-/** The base paths of `servers` ("" for a server at the root), longest first. */
-export function serverBasePaths(document: OpenApiDocument): string[] {
-  const bases = (document.servers ?? []).map((server) => {
-    const url = server.url.replace(/\{([^}]+)\}/g, (_, name: string) => server.variables?.[name]?.default ?? '');
+// A loaded spec's document does not change, so its base paths are worked out once.
+const basePathsByDocument = new WeakMap<OpenApiDocument, readonly string[]>();
 
-    try {
-      return trimTrailingSlash(new URL(url, 'http://localhost').pathname);
-    } catch {
-      return '';
-    }
-  });
+/** The base paths of `servers` ("" for a server at the root), longest first. */
+export function serverBasePaths(document: OpenApiDocument): readonly string[] {
+  let cached = basePathsByDocument.get(document);
+  if (cached === undefined) {
+    cached = computeBasePaths(document);
+    basePathsByDocument.set(document, cached);
+  }
+  return cached;
+}
+
+function computeBasePaths(document: OpenApiDocument): string[] {
+  const bases = (document.servers ?? []).flatMap((server) =>
+    serverUrls(server).map((url) => {
+      try {
+        return trimTrailingSlash(new URL(url, 'http://localhost').pathname);
+      } catch {
+        return '';
+      }
+    }),
+  );
 
   return [...new Set(bases.map((base) => (base === '/' ? '' : base)))].sort((a, b) => b.length - a.length);
+}
+
+/** Most server URLs one server may expand to; a spec with large enums should not slow every request. */
+const MAX_SERVER_URLS = 64;
+
+/**
+ * A server URL with its variables filled in: every combination of each variable's default and enum
+ * values, the all-defaults one first. Past MAX_SERVER_URLS combinations the rest are left out.
+ */
+function serverUrls(server: NonNullable<OpenApiDocument['servers']>[number]): string[] {
+  let urls = [server.url];
+
+  for (const name of new Set([...server.url.matchAll(/\{([^}]+)\}/g)].map((match) => match[1]!))) {
+    const variable = server.variables?.[name];
+    const values = [...new Set([variable?.default ?? '', ...(Array.isArray(variable?.enum) ? variable.enum.map(String) : [])])];
+    urls = urls
+      .flatMap((url) => values.map((value) => url.replaceAll(`{${name}}`, () => value)))
+      .slice(0, MAX_SERVER_URLS);
+  }
+
+  return urls;
 }
 
 function stripBase(pathname: string, base: string): string | undefined {
@@ -101,7 +145,7 @@ function matchTemplate(template: string, path: string): number | undefined {
     const actual = pathSegments[index]!;
 
     if (!segment.includes('{')) {
-      if (segment !== actual) return undefined;
+      if (decodeSegment(segment) !== decodeSegment(actual)) return undefined;
       literals += 1;
     } else if (!segmentPattern(segment).test(actual)) {
       return undefined;
@@ -109,6 +153,19 @@ function matchTemplate(template: string, path: string): number | undefined {
   }
 
   return literals;
+}
+
+/**
+ * A request path arrives percent-encoded (`/%EC%B9%B4...`, `/a%20b`) while the spec usually writes
+ * the characters themselves, so literal segments are compared decoded. Text that is not valid
+ * percent-encoding is compared as it is.
+ */
+function decodeSegment(segment: string): string {
+  try {
+    return decodeURIComponent(segment);
+  } catch {
+    return segment;
+  }
 }
 
 function segmentPattern(segment: string): RegExp {

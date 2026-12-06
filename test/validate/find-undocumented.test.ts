@@ -29,6 +29,19 @@ const spec = loadSpec({
       },
       Settings: { type: 'object', properties: { theme: { type: 'string' } }, additionalProperties: true },
       FreeForm: { type: 'object' },
+      Payment: {
+        type: 'object',
+        properties: { kind: { type: 'string' } },
+        if: { properties: { kind: { const: 'card' } } },
+        then: { properties: { cardNumber: { type: 'string' } } },
+        else: { properties: { iban: { type: 'string' } } },
+        dependentSchemas: { kind: { properties: { note: { type: 'string' } } } },
+      },
+      Pair: {
+        type: 'array',
+        prefixItems: [{ type: 'object', properties: { a: { type: 'integer' } } }],
+        items: { type: 'object', properties: { b: { type: 'integer' } } },
+      },
     },
   },
 });
@@ -65,5 +78,18 @@ describe('findUndocumentedProperties', () => {
   });
   it('checks oneOf branches that have their own $id', () => {
     expect(undocumented('IdShape', { side: 1, extra: 1 })).toEqual(['/extra']);
+  });
+
+  it('counts the then or else schema that applies, and dependentSchemas of present properties', () => {
+    expect(undocumented('Payment', { kind: 'card', cardNumber: '1', note: 'x' })).toEqual([]);
+    expect(undocumented('Payment', { kind: 'card', iban: 'x' })).toEqual(['/iban']);
+    expect(undocumented('Payment', { kind: 'bank', iban: 'x' })).toEqual([]);
+    // Without kind, the if schema passes, so then applies; dependentSchemas.kind does not.
+    expect(undocumented('Payment', { cardNumber: '1', note: 'x' })).toEqual(['/note']);
+  });
+
+  it('checks prefixItems tuples, with items for the rest', () => {
+    expect(undocumented('Pair', [{ a: 1 }, { b: 2 }, { b: 3 }])).toEqual([]);
+    expect(undocumented('Pair', [{ a: 1, x: 1 }, { b: 2, y: 1 }])).toEqual(['/0/x', '/1/y']);
   });
 });

@@ -1,10 +1,11 @@
 import { mediaTypeOf } from '../media-type.js';
-import { deref } from '../spec/deref.js';
+import { derefChain } from '../spec/deref.js';
 import type { JsonObject } from '../types.js';
 
 export type ResponseSelection =
   | { kind: 'found'; statusKey: string; definition: JsonObject }
-  | { kind: 'status-not-documented'; documented: string[] };
+  | { kind: 'status-not-documented'; documented: string[] }
+  | { kind: 'unresolved-ref'; statusKey: string; ref: string; reason: 'missing' | 'circular' };
 
 /** Picks the response definition for a status: the exact code, then its range ("4XX"), then "default". */
 export function selectResponse(
@@ -24,9 +25,14 @@ export function selectResponse(
     return { kind: 'status-not-documented', documented: keys };
   }
 
-  const definition = deref(responses[statusKey], resolveRef) as JsonObject | undefined;
+  const definition = derefChain(responses[statusKey], resolveRef);
 
-  return { kind: 'found', statusKey, definition: definition ?? {} };
+  // A broken $ref is a spec error; treating it as an empty response would let any body pass.
+  if (definition.kind !== 'ok') {
+    return { kind: 'unresolved-ref', statusKey, ref: definition.ref, reason: definition.kind };
+  }
+
+  return { kind: 'found', statusKey, definition: (definition.value ?? {}) as JsonObject };
 }
 
 export type ContentSelection =

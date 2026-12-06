@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import { loadSpec } from '../../src/spec/load-spec.js';
 import { formatAjvErrors } from '../../src/validate/format-errors.js';
+import { fixture } from '../helpers.js';
 
 const spec = loadSpec({
   openapi: '3.1.0',
@@ -46,6 +47,41 @@ const spec = loadSpec({
         properties: { id: { type: 'integer' } },
         oneOf: [{ $ref: '#/components/schemas/Cat' }, { $ref: '#/components/schemas/Dog' }],
       },
+      SharedBasePet: {
+        allOf: [
+          { $ref: '#/components/schemas/Base' },
+          { oneOf: [{ allOf: [{ $ref: '#/components/schemas/Base' }, { $ref: '#/components/schemas/Cat' }] }, { $ref: '#/components/schemas/Dog' }] },
+        ],
+      },
+      OwnerOrMany: {
+        oneOf: [
+          { anyOf: [{ $ref: '#/components/schemas/Owner' }, { type: 'string' }] },
+          { type: 'object', required: ['v', 'w', 'x', 'y', 'z'] },
+        ],
+      },
+      Total: { type: 'object', properties: { total: { type: 'integer' } } },
+      Page: {
+        allOf: [
+          { $ref: '#/components/schemas/Total' },
+          { type: 'object', additionalProperties: false, properties: { data: { type: 'array' } } },
+        ],
+      },
+      ClosedPet: { type: 'object', additionalProperties: false, properties: { name: { type: 'string' } } },
+      ClosedDog: { allOf: [{ $ref: '#/components/schemas/ClosedPet' }, { type: 'object', properties: { bark: { type: 'boolean' } } }] },
+      Kennel: {
+        type: 'object',
+        properties: { pet: { $ref: '#/components/schemas/ClosedPet' }, dogs: { type: 'array', items: { $ref: '#/components/schemas/ClosedDog' } } },
+      },
+      PetHolder: {
+        allOf: [{ type: 'object', properties: { pet: { $ref: '#/components/schemas/ClosedPet' } } }, { type: 'object', properties: { tag: { type: 'string' } } }],
+      },
+      DogOrText: {
+        allOf: [{ oneOf: [{ $ref: '#/components/schemas/ClosedPet' }, { type: 'string' }] }, { type: 'object', properties: { bark: { type: 'boolean' } } }],
+      },
+      MaybeDog: { anyOf: [{ type: 'null' }, { $ref: '#/components/schemas/ClosedDog' }, { type: 'string' }] },
+      DogsContaining: { type: 'array', contains: { $ref: '#/components/schemas/ClosedDog' } },
+      DogsUnevaluated: { type: 'array', unevaluatedItems: { $ref: '#/components/schemas/ClosedDog' } },
+      DogMap: { type: 'object', unevaluatedProperties: { $ref: '#/components/schemas/ClosedDog' } },
       Box: {
         type: 'object',
         required: ['size'],
@@ -62,10 +98,14 @@ const spec = loadSpec({
   },
 });
 
-const errorsFor = (schemaName: string, value: unknown) => {
-  const validate = spec.compile(spec.document.components?.schemas[schemaName]);
+const HINT =
+  'is not allowed by the schema (additionalProperties: false in an allOf member also rejects the properties of the other members; use strict: true, or unevaluatedProperties: false in OpenAPI 3.1, instead)';
+
+const errorsFor = (schemaName: string, value: unknown, strict = false) => {
+  const schema = spec.document.components?.schemas[schemaName];
+  const validate = spec.compile(schema);
   validate(value);
-  return formatAjvErrors(spec, validate.errors ?? []);
+  return formatAjvErrors(spec, validate.errors ?? [], { schema, strict });
 };
 
 describe('formatAjvErrors', () => {
@@ -169,6 +209,107 @@ describe('formatAjvErrors', () => {
       { instancePath: '/meow', message: 'is required but missing' },
       { instancePath: '/v', message: 'does not match any oneOf schema; closest is oneOf[0]' },
       { instancePath: '/v', message: 'must be string, received 1.5 (number)' },
+    ]);
+  });
+
+  it('explains that additionalProperties: false in an allOf member rejects the other members (issue #296)', () => {
+    expect(errorsFor('Page', { total: 1, data: [] })).toEqual([
+      {
+        instancePath: '/total',
+        message:
+          'is not allowed by the schema (additionalProperties: false in an allOf member also rejects the properties of the other members; use strict: true, or unevaluatedProperties: false in OpenAPI 3.1, instead)',
+      },
+    ]);
+  });
+
+  it('gives the allOf hint only where the closed schema is reached through an allOf', () => {
+    const hint =
+      'is not allowed by the schema (additionalProperties: false in an allOf member also rejects the properties of the other members; use strict: true, or unevaluatedProperties: false in OpenAPI 3.1, instead)';
+
+    // ClosedPet is an allOf member of ClosedDog, but here it is used directly.
+    expect(errorsFor('ClosedPet', { name: 'a', extra: 1 })).toEqual([{ instancePath: '/extra', message: 'is not allowed by the schema' }]);
+    expect(errorsFor('ClosedDog', { name: 'a', bark: true })).toEqual([{ instancePath: '/bark', message: hint }]);
+    expect(errorsFor('Kennel', { pet: { extra: 1 }, dogs: [{ bark: true }] })).toEqual([
+      { instancePath: '/pet/extra', message: 'is not allowed by the schema' },
+      { instancePath: '/dogs/0/bark', message: hint },
+    ]);
+  });
+
+  it.each([
+    ['contains', 'DogsContaining', [{ bark: true }], '/0'],
+    ['unevaluatedItems', 'DogsUnevaluated', [{ bark: true }], '/0'],
+    ['unevaluatedProperties', 'DogMap', { k: { bark: true } }, '/k'],
+  ])('gives the allOf hint for a schema reached through %s', (_, schemaName, value, path) => {
+    expect(errorsFor(schemaName, value)).toContainEqual({
+      instancePath: `${path}/bark`,
+      message:
+        'is not allowed by the schema (additionalProperties: false in an allOf member also rejects the properties of the other members; use strict: true, or unevaluatedProperties: false in OpenAPI 3.1, instead)',
+    });
+  });
+
+  it('gives no allOf hint for a closed schema used as a property inside an allOf member', () => {
+    expect(errorsFor('PetHolder', { pet: { name: 'a', extra: 1 } })).toEqual([{ instancePath: '/pet/extra', message: 'is not allowed by the schema' }]);
+  });
+
+  it('gives the allOf hint for a closed schema reached through a oneOf or anyOf', () => {
+    expect(errorsFor('DogOrText', { bark: true })).toContainEqual({ instancePath: '/bark', message: HINT });
+    expect(errorsFor('MaybeDog', { bark: true })).toContainEqual({ instancePath: '/bark', message: HINT });
+  });
+
+  it('ends the allOf hint walk in a schema that refers to itself', () => {
+    const cyclic = loadSpec({
+      openapi: '3.1.0',
+      components: {
+        schemas: {
+          A: { $ref: '#/components/schemas/B' },
+          B: { oneOf: [{ $ref: '#/components/schemas/A' }, { allOf: [{ $ref: '#/components/schemas/A' }] }], properties: { x: { $ref: '#/components/schemas/A' } } },
+        },
+      },
+    });
+    const error = { keyword: 'additionalProperties', instancePath: '/x/x/x', schemaPath: '#', params: { additionalProperty: 'q' }, parentSchema: {}, data: {} };
+
+    expect(formatAjvErrors(cyclic, [error], { schema: cyclic.document.components?.schemas.A })).toEqual([
+      { instancePath: '/x/x/x/q', message: 'is not allowed by the schema' },
+    ]);
+  });
+
+  it('does not suggest strict: true in strict mode', () => {
+    expect(errorsFor('ClosedDog', { name: 'a', bark: true }, true)).toEqual([
+      {
+        instancePath: '/bark',
+        message:
+          'is not allowed by the schema (additionalProperties: false in an allOf member also rejects the properties of the other members; strict mode already reports undocumented properties, so leave it out, or use unevaluatedProperties: false in OpenAPI 3.1 instead)',
+      },
+    ]);
+  });
+
+  it('keeps an error next to a oneOf when an unselected branch shares its schema', () => {
+    expect(errorsFor('SharedBasePet', { id: 'abc' })).toEqual([
+      { instancePath: '/id', message: 'must be integer, received "abc" (string)' },
+      { instancePath: '', message: 'does not match any oneOf schema; closest is Dog' },
+      { instancePath: '/kind', message: 'is required but missing' },
+      { instancePath: '/bark', message: 'is required but missing' },
+    ]);
+  });
+
+  it('ranks a branch by its own type, not by the type of a nested branch', () => {
+    expect(errorsFor('OwnerOrMany', {})).toEqual([
+      { instancePath: '', message: 'does not match any oneOf schema; closest is oneOf[0]' },
+      { instancePath: '', message: 'does not match any anyOf schema; closest is Owner' },
+      { instancePath: '/a', message: 'is required but missing' },
+      { instancePath: '/b', message: 'is required but missing' },
+    ]);
+  });
+
+  it('follows a discriminator mapping that points to a whole file', () => {
+    const fileSpec = loadSpec(fixture('discriminator/api.yaml'));
+    const validate = fileSpec.compile(fileSpec.document.components?.schemas.Pet);
+    validate({ petType: 'cat' });
+    expect(formatAjvErrors(fileSpec, validate.errors ?? [])).toEqual([
+      { instancePath: '', message: 'does not match any oneOf schema; closest is cat.yaml' },
+      { instancePath: '/name', message: 'is required but missing' },
+      { instancePath: '/meow', message: 'is required but missing' },
+      { instancePath: '/lives', message: 'is required but missing' },
     ]);
   });
 });

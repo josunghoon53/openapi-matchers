@@ -231,7 +231,7 @@ Vitest의 `Assertion`과 Jest의 `Matchers` 인터페이스를 확장해 자동�
 |---|---|
 | 모듈 단위 | 4절의 모듈 6개를 각각 Vitest로 테스트 |
 | 원본 이슈 회귀 | #216, #226, #229, #240, #247, #257, #275, #277, #286, #288, #296을 각각 재현 테스트로 작성 |
-| 호환성 | 원본 저장소 테스트 케이스를 옮겨 같은 통과/실패 결과 확인. MIT 출처와 라이선스 문구 유지 |
+| 호환성 | 원본 저장소 테스트 케이스를 옮겨 같은 통과/실패 결과 확인(`test/compat`). OpenAPI 2와 `request-promise` 케이스는 제외. MIT 출처와 라이선스 문구 유지 |
 | 실제 연동 | Express + supertest, axios, fetch, Playwright를 Vitest와 Jest 양쪽에서 실행. `@nestjs/swagger` 문서를 쓰는 Nest 예제 포함 |
 | 실전 스펙 | 공개된 대형 OpenAPI 스펙 몇 개를 로딩하고 검증해 오류 없이 동작하는지 확인 |
 | 패키지 | `npm pack`으로 묶은 패키지를 Vitest·Jest 사용자 프로젝트에 설치해 매처, 커버리지, `failOnUncovered`, `injectGlobals: false`, `skipLibCheck: false` 타입 검사를 확인(`npm run test:package`) |
@@ -244,3 +244,9 @@ README에는 회귀 테스트로 해결한 원본 이슈 목록을 링크와 함
 - 라이선스는 MIT다.
 - 원본(OpenAPIValidators, MIT)에서 옮긴 테스트 케이스나 코드에는 원본 저작권 문구를 남기고, `NOTICE`에 출처를 적는다.
 - 매처 이름(`toSatisfyApiSpec`, `toSatisfySchemaInApiSpec`)은 호환을 위해 같은 이름을 쓴다.
+
+원본과 일부러 다르게 둔 점(README에도 적는다):
+- OpenAPI 2는 지원하지 않는다.
+- 스펙 경로는 상대 경로도 받는다(작업 디렉터리 기준).
+- 스펙은 최상위만 검사한다. 3.0은 `paths`가 필요하고, 3.1 이상은 `paths`·`components`·`webhooks` 중 하나가 필요하다. 모르는 최상위 필드(`x-` 제외)는 거부한다. `info`는 요구하지 않는다. 문서 전체를 OpenAPI 스키마로 검증하지는 않고, JSON 중복 키도 받아들인다.
+- `request`·`request-promise` 응답 객체는 지원하지 않는다.

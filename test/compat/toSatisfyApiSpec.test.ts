@@ -1,0 +1,456 @@
+// Ported from jest-openapi (https://github.com/openapi-library/OpenAPIValidators, MIT License,
+// Copyright (c) openapi-library). Only pass/fail is checked: failure messages are worded differently,
+// and OpenAPI 2 cases are left out because openapi-matchers supports OpenAPI 3 only. See NOTICE.
+import { beforeAll, describe, expect, it } from 'vitest';
+
+import { jestOpenAPI, path } from './helpers.js';
+
+
+
+
+const openApiSpecsDir = path.resolve(
+  '../../commonTestResources/exampleOpenApiFiles/valid',
+);
+const openApiSpecs = [
+  {
+    openApiVersion: 3,
+    pathToApiSpec: path.join(openApiSpecsDir, 'openapi3.yml'),
+  },
+];
+
+openApiSpecs.forEach((spec) => {
+  const { openApiVersion, pathToApiSpec } = spec;
+
+  describe(`expect(res).toSatisfyApiSpec() (using an OpenAPI ${openApiVersion} spec)`, () => {
+    beforeAll(() => {
+      jestOpenAPI(pathToApiSpec);
+    });
+
+    describe("when 'res' is not a valid HTTP response object", () => {
+      const res = {
+        status: 204,
+        body: "should have a 'path' property",
+      };
+
+      it('fails', () => {
+        const assertion = () => expect(res).toSatisfyApiSpec();
+        expect(assertion).toThrow();
+      });
+
+      it('fails when using .not', () => {
+        const assertion = () => expect(res).not.toSatisfyApiSpec();
+        expect(assertion).toThrow();
+      });
+    });
+
+    describe("when 'res' matches a response defined in the API spec", () => {
+      describe("'res' satisfies the spec", () => {
+        describe('spec expects res.body to', () => {
+          describe('be a string', () => {
+            const res = {
+              status: 200,
+              req: {
+                method: 'GET',
+                path: '/responseBody/string',
+              },
+              body: 'valid body (string)',
+            };
+
+            it('passes', () => {
+              expect(res).toSatisfyApiSpec();
+            });
+
+            it('fails when using .not and outputs a useful error message', () => {
+              const assertion = () => expect(res).not.toSatisfyApiSpec();
+              expect(assertion).toThrow();
+            });
+          });
+
+          describe('match a simple schema object (string)', () => {
+            const res = {
+              status: 200,
+              req: {
+                method: 'GET',
+                path: '/responseBody/referencesSchemaObject/simple',
+              },
+              body: 'valid body (string)',
+            };
+
+            it('passes', () => {
+              expect(res).toSatisfyApiSpec();
+            });
+
+            it('fails when using .not and outputs a useful error message', () => {
+              const assertion = () => expect(res).not.toSatisfyApiSpec();
+              expect(assertion).toThrow();
+            });
+          });
+
+          describe('be empty', () => {
+            const res = {
+              status: 204,
+              req: {
+                method: 'GET',
+                path: '/responseBody/empty',
+              },
+            };
+
+            it('passes', () => {
+              expect(res).toSatisfyApiSpec();
+            });
+
+            it('fails when using .not', () => {
+              const assertion = () => expect(res).not.toSatisfyApiSpec();
+              expect(assertion).toThrow();
+            });
+          });
+
+          describe('be a boolean', () => {
+            const res = {
+              status: 200,
+              req: {
+                method: 'GET',
+                path: '/responseBody/boolean',
+              },
+              body: false,
+            };
+
+            it('passes', () => {
+              expect(res).toSatisfyApiSpec();
+            });
+
+            it('fails when using .not', () => {
+              const assertion = () => expect(res).not.toSatisfyApiSpec();
+              expect(assertion).toThrow();
+            });
+          });
+
+          describe('be an object with depth of over 2', () => {
+            const nestedObject = {
+              a: {
+                b: {
+                  c: 'valid string',
+                },
+              },
+            };
+            const res = {
+              status: 200,
+              req: {
+                method: 'GET',
+                path: '/responseBody/object/depthOver2',
+              },
+              body: nestedObject,
+            };
+
+            it('passes', () => {
+              expect(res).toSatisfyApiSpec();
+            });
+
+            it('fails when using .not', () => {
+              const assertion = () => expect(res).not.toSatisfyApiSpec();
+              expect(assertion).toThrow();
+            });
+          });
+        });
+
+        describe('res.req.path matches a response referencing a response definition', () => {
+          const res = {
+            status: 200,
+            req: {
+              method: 'GET',
+              path: '/responseReferencesResponseDefinitionObject',
+            },
+            body: 'valid body (string)',
+          };
+
+          it('passes', () => {
+            expect(res).toSatisfyApiSpec();
+          });
+
+          it('fails when using .not', () => {
+            const assertion = () => expect(res).not.toSatisfyApiSpec();
+            expect(assertion).toThrow();
+          });
+        });
+
+        describe('res.req.path matches a path with multiple defined responses', () => {
+          describe('1st defined response', () => {
+            const res = {
+              status: 201,
+              req: {
+                method: 'GET',
+                path: '/multipleResponsesDefined',
+              },
+              body: 'valid body (string)',
+            };
+
+            it('passes', () => {
+              expect(res).toSatisfyApiSpec();
+            });
+
+            it('fails when using .not', () => {
+              const assertion = () => expect(res).not.toSatisfyApiSpec();
+              expect(assertion).toThrow();
+            });
+          });
+
+          describe('2nd defined response', () => {
+            const res = {
+              status: 202,
+              req: {
+                method: 'GET',
+                path: '/multipleResponsesDefined',
+              },
+              body: 123456, // valid body (integer)
+            };
+
+            it('passes', () => {
+              expect(res).toSatisfyApiSpec();
+            });
+
+            it('fails when using .not', () => {
+              const assertion = () => expect(res).not.toSatisfyApiSpec();
+              expect(assertion).toThrow();
+            });
+          });
+
+          describe('3rd defined response', () => {
+            const res = {
+              status: 203,
+              req: {
+                method: 'GET',
+                path: '/multipleResponsesDefined',
+              },
+              // no body
+            };
+
+            it('passes', () => {
+              expect(res).toSatisfyApiSpec();
+            });
+
+            it('fails when using .not', () => {
+              const assertion = () => expect(res).not.toSatisfyApiSpec();
+              expect(assertion).toThrow();
+            });
+          });
+        });
+
+        describe('res.req.path contains parameters', () => {
+          describe('a query param', () => {
+            const res = {
+              status: 204,
+              req: {
+                method: 'GET',
+                path: '/queryParams?exampleQueryParam=foo',
+              },
+            };
+
+            it('passes', () => {
+              expect(res).toSatisfyApiSpec();
+            });
+
+            it('fails when using .not', () => {
+              const assertion = () => expect(res).not.toSatisfyApiSpec();
+              expect(assertion).toThrow();
+            });
+          });
+
+          describe('multiple query params', () => {
+            const res = {
+              status: 204,
+              req: {
+                method: 'GET',
+                path: `/queryParams?${'exampleQueryParam=foo'}&${'exampleQueryParam2=bar'}`,
+              },
+            };
+
+            it('passes', () => {
+              expect(res).toSatisfyApiSpec();
+            });
+
+            it('fails when using .not', () => {
+              const assertion = () => expect(res).not.toSatisfyApiSpec();
+              expect(assertion).toThrow();
+            });
+          });
+
+          describe('a path param (primitive)', () => {
+            const res = {
+              status: 204,
+              req: {
+                method: 'GET',
+                path: '/pathParams/primitive/foo',
+              },
+            };
+
+            it('passes', () => {
+              expect(res).toSatisfyApiSpec();
+            });
+
+            it('fails when using .not', () => {
+              const assertion = () => expect(res).not.toSatisfyApiSpec();
+              expect(assertion).toThrow();
+            });
+          });
+
+          describe('a path param (array)', () => {
+            const res = {
+              status: 204,
+              req: {
+                method: 'GET',
+                path: '/pathParams/array/foo,bar',
+              },
+            };
+
+            it('passes', () => {
+              expect(res).toSatisfyApiSpec();
+            });
+
+            it('fails when using .not', () => {
+              const assertion = () => expect(res).not.toSatisfyApiSpec();
+              expect(assertion).toThrow();
+            });
+          });
+
+          describe('multiple path params', () => {
+            const res = {
+              status: 204,
+              req: {
+                method: 'GET',
+                path: '/multiplePathParams/foo/bar',
+              },
+            };
+
+            it('passes', () => {
+              expect(res).toSatisfyApiSpec();
+            });
+
+            it('fails when using .not', () => {
+              const assertion = () => expect(res).not.toSatisfyApiSpec();
+              expect(assertion).toThrow();
+            });
+          });
+
+          describe('path and query params together', () => {
+            const res = {
+              status: 204,
+              req: {
+                method: 'GET',
+                path: `/pathAndQueryParams/${'foo'}?${'exampleQueryParam=bar'}`,
+              },
+            };
+
+            it('passes', () => {
+              expect(res).toSatisfyApiSpec();
+            });
+
+            it('fails when using .not', () => {
+              const assertion = () => expect(res).not.toSatisfyApiSpec();
+              expect(assertion).toThrow();
+            });
+          });
+        });
+      });
+
+      describe("'res' does NOT satisfy the spec", () => {
+        describe('wrong res.status', () => {
+          const res = {
+            status: 418,
+            req: {
+              method: 'GET',
+              path: '/responseStatus',
+            },
+          };
+
+          it('fails', () => {
+            const assertion = () => expect(res).toSatisfyApiSpec();
+            expect(assertion).toThrow();
+          });
+
+          it('passes when using .not', () => {
+            expect(res).not.toSatisfyApiSpec();
+          });
+        });
+
+        describe('wrong res.body (multiple errors)', () => {
+          const res = {
+            status: 200,
+            req: {
+              method: 'GET',
+              path: '/responseBody/object/withMultipleProperties',
+            },
+            body: { property1: 123, property2: 123 },
+          };
+
+          it('fails and outputs a useful error message', () => {
+            const assertion = () => expect(res).toSatisfyApiSpec();
+            expect(assertion).toThrow();
+          });
+
+          it('passes when using .not', () => {
+            expect(res).not.toSatisfyApiSpec();
+          });
+        });
+      });
+    });
+
+    describe("when 'res' matches NO responses defined in the API spec", () => {
+      describe('res matches no paths', () => {
+        const res = {
+          status: 204,
+          req: {
+            method: 'GET',
+            path: '/does/not/exist',
+          },
+        };
+
+        it('fails', () => {
+          const assertion = () => expect(res).toSatisfyApiSpec();
+          expect(assertion).toThrow();
+        });
+
+        it('passes when using .not', () => {
+          expect(res).not.toSatisfyApiSpec();
+        });
+      });
+
+      describe('res matches a path but none of its HTTP methods', () => {
+        const res = {
+          status: 204,
+          req: {
+            method: 'HEAD',
+            path: '/HTTPMethod',
+          },
+        };
+
+        it('fails', () => {
+          const assertion = () => expect(res).toSatisfyApiSpec();
+          expect(assertion).toThrow();
+        });
+
+        it('passes when using .not', () => {
+          expect(res).not.toSatisfyApiSpec();
+        });
+      });
+
+      describe('res matches a path with path params but none of its HTTP methods', () => {
+        const res = {
+          status: 204,
+          req: {
+            method: 'HEAD',
+            path: '/pathParams/primitive/foo',
+          },
+        };
+
+        it('fails', () => {
+          const assertion = () => expect(res).toSatisfyApiSpec();
+          expect(assertion).toThrow();
+        });
+
+        it('passes when using .not', () => {
+          expect(res).not.toSatisfyApiSpec();
+        });
+      });
+    });
+  });
+});

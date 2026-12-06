@@ -127,10 +127,12 @@
   },
   "devDependencies": {
     "@arethetypeswrong/cli": "^0.18.5",
+    "@types/express": "^5.0.6",
     "@types/node": "^22.20.7",
     "@types/supertest": "^7.2.1",
     "axios": "^1.22.0",
     "expect": "^30.5.2",
+    "express": "^5.3.0",
     "publint": "^0.3.25",
     "supertest": "^7.3.2",
     "tsdown": "^0.23.8",

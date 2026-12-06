@@ -30,13 +30,14 @@ describe('selectResponse', () => {
     expect(result).toEqual({ kind: 'found', statusKey: '404', definition: shared });
   });
 
-  it('follows a chain of $refs and stops on a cycle', () => {
+  it('follows a chain of $refs and reports a cycle or a missing target', () => {
     const shared = { description: 'shared', content: {} };
     const refs: Record<string, unknown> = { a: { $ref: 'b' }, b: shared, loop: { $ref: 'loop' } };
     const resolve = (ref: string) => refs[ref];
 
     expect(selectResponse({ responses: { '200': { $ref: 'a' } } }, 200, resolve)).toEqual({ kind: 'found', statusKey: '200', definition: shared });
-    expect(selectResponse({ responses: { '200': { $ref: 'loop' } } }, 200, resolve)).toEqual({ kind: 'found', statusKey: '200', definition: {} });
+    expect(selectResponse({ responses: { '200': { $ref: 'loop' } } }, 200, resolve)).toEqual({ kind: 'unresolved-ref', statusKey: '200', ref: 'loop', reason: 'circular' });
+    expect(selectResponse({ responses: { '200': { $ref: 'none' } } }, 200, resolve)).toEqual({ kind: 'unresolved-ref', statusKey: '200', ref: 'none', reason: 'missing' });
   });
 });
 

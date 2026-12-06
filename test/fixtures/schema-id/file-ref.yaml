@@ -1,0 +1,12 @@
+# A schema with an absolute $id that refers to a file next to the spec. No schema has the URI
+# that the reference has against the $id, so the reference is to the file, as it was before.
+openapi: 3.1.0
+paths: {}
+components:
+  schemas:
+    Pet:
+      $id: https://example.com/schemas/pet.json
+      type: object
+      properties:
+        owner:
+          $ref: './owner.yaml'

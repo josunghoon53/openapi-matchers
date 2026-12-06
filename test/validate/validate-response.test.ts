@@ -25,6 +25,13 @@ describe('validateResponse', () => {
     });
   });
 
+  it('checks a response schema that refers to a schema in another file (issue #216)', () => {
+    expect(validateResponse(spec, response({ body: { id: 1, name: 'Rex', owner: { name: 'Kim' } } })).ok).toBe(true);
+    expect(validateResponse(spec, response({ body: { id: 1, name: 'Rex', owner: {} } })).errors).toMatchObject([
+      { kind: 'body', instancePath: '$.owner.name', message: 'is required but missing' },
+    ]);
+  });
+
   it('accepts null for a nullable 3.0 property (issue #240)', () => {
     expect(validateResponse(spec, response({ body: { id: 1, name: 'Rex', tag: null } })).ok).toBe(true);
   });
@@ -94,6 +101,12 @@ describe('validateResponse', () => {
     expect(validateResponse(spec, response({ method: 'DELETE', status: 204, headers: {}, body: undefined })).ok).toBe(true);
   });
 
+  it('does not flag an empty binary body as a body in strict mode', () => {
+    const noContent = loadSpec({ openapi: '3.0.3', paths: { '/file': { get: { responses: { '200': { description: 'ok' } } } } } });
+    const supertestLike = { status: 200, headers: { 'content-type': 'application/pdf' }, body: Buffer.alloc(0), req: { method: 'GET', path: '/file' } };
+
+    expect(validateResponse(noContent, supertestLike, { strict: true }).ok).toBe(true);
+  });
   it('flags a body on a response documented without one in strict mode', () => {
     expect(validateResponse(spec, response({ status: 404, body: { message: 'x' } }), { strict: true }).errors[0]?.kind).toBe('body');
   });
@@ -104,6 +117,14 @@ describe('validateResponse', () => {
     );
   });
 
+  it('reads a hand-made response with a capitalized Content-Type header', () => {
+    const twoTypes = loadSpec({ openapi: '3.0.3', paths: { '/x': { get: { responses: { '200': { description: 'ok', content: {
+      'application/json': { schema: { type: 'object' } },
+      'text/plain': { schema: { type: 'string' } },
+    } } } } } } });
+
+    expect(validateResponse(twoTypes, { method: 'GET', url: '/x', status: 200, headers: { 'Content-Type': 'application/json' }, body: {} }).ok).toBe(true);
+  });
   it('reports a content type that is not documented', () => {
     expect(validateResponse(spec, response({ headers: { 'content-type': 'text/html' }, body: '<p>' })).errors[0]).toMatchObject({
       kind: 'content-type',
@@ -123,6 +144,15 @@ describe('validateResponse', () => {
     expect(validateResponse(spec, response({ url: '/pets/1/name', headers, body: 'Rexxxxx' })).ok).toBe(false);
   });
 
+  it('checks a text body against a nullable 3.0 string schema', () => {
+    const nullable = loadSpec({ openapi: '3.0.3', paths: { '/x': { get: { responses: { '200': { description: 'ok', content: {
+      'text/plain': { schema: { type: 'string', nullable: true, enum: ['a', 'b'] } },
+    } } } } } } });
+    const text = response({ url: '/x', headers: { 'content-type': 'text/plain' } });
+
+    expect(validateResponse(nullable, { ...text, body: 'a' }).ok).toBe(true);
+    expect(validateResponse(nullable, { ...text, body: 'zzz' }).ok).toBe(false);
+  });
   it('checks string formats in OpenAPI 3.1 (issue #277)', () => {
     const spec31 = loadSpec(fixture('minimal-31.yaml'));
     const ok = response({ url: '/items/1', body: { id: '3f2504e0-4f89-11d3-9a0c-0305e82c3301', note: null } });
@@ -147,6 +177,38 @@ describe('validateResponse', () => {
     expect(validateResponse(split, response({ url: '/pets', body: [] })).ok).toBe(true);
     expect(validateResponse(split, response({ url: '/pets', body: {} })).errors).toMatchObject([
       { kind: 'body', instancePath: '$', message: 'must be array, received {} (object)' },
+    ]);
+  });
+  it('reports a response $ref that cannot be resolved instead of passing', () => {
+    const broken = loadSpec({
+      openapi: '3.0.3',
+      paths: { '/x': { get: { responses: {
+        '204': { $ref: '#/components/responses/Missing' },
+        '200': { $ref: '#/components/responses/A' },
+      } } } },
+      components: { responses: { A: { $ref: '#/components/responses/B' }, B: { $ref: '#/components/responses/A' } } },
+    });
+
+    expect(validateResponse(broken, response({ url: '/x', status: 204, body: undefined }))).toMatchObject({
+      ok: false,
+      errors: [{ kind: 'status', message: 'the response $ref spec#/components/responses/Missing cannot be resolved', specPointer: 'spec#/paths/~1x/get/responses/204' }],
+    });
+    expect(validateResponse(broken, response({ url: '/x', headers: { 'content-type': 'text/plain' }, body: 'x' }))).toMatchObject({
+      ok: false,
+      errors: [{ kind: 'status', message: 'the response $ref spec#/components/responses/A is circular' }],
+    });
+  });
+  it('reports a path item $ref that is circular or cannot be resolved', () => {
+    const broken = loadSpec({
+      openapi: '3.0.3',
+      paths: { '/loop': { $ref: '#/paths/~1loop' }, '/missing': { $ref: '#/components/pathItems/Missing' } },
+    });
+
+    expect(validateResponse(broken, response({ url: '/loop' })).errors).toEqual([
+      { kind: 'path', instancePath: '$', message: 'the path item $ref spec#/paths/~1loop is circular', specPointer: 'spec#/paths/~1loop' },
+    ]);
+    expect(validateResponse(broken, response({ url: '/missing' })).errors).toMatchObject([
+      { kind: 'path', message: 'the path item $ref spec#/components/pathItems/Missing cannot be resolved' },
     ]);
   });
 });

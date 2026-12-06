@@ -1,7 +1,7 @@
 import { matchOperation } from '../match/match-operation.js';
 import { isJsonMediaType } from '../media-type.js';
 import { normalizeResponse } from '../response/normalize-response.js';
-import { deref } from '../spec/deref.js';
+import { deref, derefChain } from '../spec/deref.js';
 import { toDisplayPath, toPointer } from '../spec/pointer.js';
 import type { OperationMatch, Spec, ValidateOptions, ValidationError, ValidationResult } from '../types.js';
 import { findUndocumentedProperties } from './find-undocumented.js';
@@ -22,6 +22,12 @@ export function validateResponse(spec: Spec, response: unknown, options: Validat
   }
 
   if (lookup.kind === 'method-not-allowed') {
+    // A path item whose $ref is broken has no methods; say why instead of listing none.
+    const pathItem = derefChain(spec.document.paths?.[lookup.pathTemplate], spec.resolveRef);
+    if (pathItem.kind !== 'ok') {
+      return failure([error(spec, 'path', ['paths', lookup.pathTemplate], unresolvedMessage(spec, 'path item', pathItem.ref, pathItem.kind))]);
+    }
+
     const allowed = lookup.allowed.join(', ') || 'none';
     return failure([
       error(spec, 'method', ['paths', lookup.pathTemplate], `${res.method} is not documented for ${lookup.pathTemplate}. Documented methods: ${allowed}`),
@@ -41,6 +47,11 @@ export function validateResponse(spec: Spec, response: unknown, options: Validat
 
   const match: OperationMatch = { pathTemplate: lookup.pathTemplate, method: lookup.method, statusKey: selection.statusKey };
   const responsePath = [...operationPath, 'responses', selection.statusKey];
+
+  if (selection.kind === 'unresolved-ref') {
+    return failure([error(spec, 'status', responsePath, unresolvedMessage(spec, 'response', selection.ref, selection.reason))], match);
+  }
+
   const content = selectContent(selection.definition, res.headers['content-type']);
 
   if (content.kind === 'no-content') {
@@ -82,7 +93,7 @@ export function checkValue(
   options: ValidateOptions,
 ): Array<{ instancePath: string; message: string }> {
   const validate = spec.compile(schema as object);
-  const errors = validate(value) ? [] : formatAjvErrors(spec, validate.errors ?? []);
+  const errors = validate(value) ? [] : formatAjvErrors(spec, validate.errors ?? [], { schema, strict: options.strict });
 
   if (options.strict) {
     for (const instancePath of findUndocumentedProperties(spec, schema, value)) {
@@ -104,7 +115,16 @@ function shouldValidateBody(spec: Spec, mediaType: string, schema: unknown, body
 
   const resolved = deref(schema, spec.resolveRef) as { type?: unknown; format?: unknown } | undefined;
 
-  return resolved?.type === 'string' && resolved.format !== 'binary';
+  // A 3.0 `nullable: true` string becomes type ['string', 'null'] after conversion.
+  const isString = resolved?.type === 'string' || (Array.isArray(resolved?.type) && resolved.type.includes('string'));
+
+  return isString && resolved?.format !== 'binary';
+}
+
+/** Names a broken `$ref` the way spec pointers are shown: relative to the spec's file name. */
+function unresolvedMessage(spec: Spec, what: string, ref: string, reason: 'missing' | 'circular'): string {
+  const shown = ref.startsWith(`${spec.rootKey}#`) ? `${spec.name}${ref.slice(spec.rootKey.length)}` : ref;
+  return `the ${what} $ref ${shown} ${reason === 'circular' ? 'is circular' : 'cannot be resolved'}`;
 }
 
 export function error(

@@ -12,6 +12,9 @@ export async function startServer(): Promise<{ baseUrl: string; close: () => Pro
     } else if (path === '/empty') {
       response.writeHead(204);
       response.end();
+    } else if (path === '/price') {
+      response.writeHead(200, { 'content-type': 'text/plain' });
+      response.end('1.50');
     } else if (path === '/text') {
       response.writeHead(200, { 'content-type': 'text/plain' });
       response.end('hello');

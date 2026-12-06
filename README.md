@@ -94,12 +94,27 @@ import jestOpenAPI from 'openapi-matchers/jest';
 jestOpenAPI(path.resolve('openapi.yaml'));
 ```
 
-Failure messages are worded differently from jest-openapi.
+Failure messages are worded differently from jest-openapi. Other differences:
+
+- OpenAPI 2 (Swagger) is not supported.
+- `spec` can be a relative path. It is resolved from the working directory.
+- The spec is checked only at the top level: OpenAPI 3.0 needs `paths`, and unknown top-level fields
+  are rejected. The rest of the document is not validated against the OpenAPI schema, and a JSON file
+  with duplicate keys is accepted (the last value wins).
+- Responses from `request` and `request-promise` are not supported.
+
+The jest-openapi test suite runs against this package in `test/compat`, checking that each case passes
+or fails the same way. Two of its cases fail for another reason than in jest-openapi because of the
+differences above: a relative path (`./` fails because it is a directory) and a JSON file with duplicate
+keys (it fails because it has no `paths`).
 
 ## Responses you can check
 
 - supertest responses
-- axios responses
+- axios responses. axios parses a body that looks like JSON even when it is `text/plain`, so in Node
+  the text `"1.50"` arrives as the number `1.5`, and such a body is not checked against a string
+  schema. To check text bodies, keep them as text with `responseType: 'text'` or
+  `transitional: { forcedJSONParsing: false }`.
 - fetch responses, read first with `fromFetch`:
 
   ```ts
@@ -116,7 +131,9 @@ Failure messages are worded differently from jest-openapi.
   expect(await fromPlaywright(await request.get('/pets'), { method: 'GET' })).toSatisfyApiSpec();
   ```
 
-- any object with `{ method, url, status, headers, body }`
+- any object with `{ method, url, status, headers, body }`. Header names may be in any case. A `body`
+  of `''` or an empty Buffer counts as no body, as it does for supertest and axios, so it fails
+  against a response that documents a body.
 
 ## Options
 
@@ -131,7 +148,7 @@ setupOpenApi({
 
 | Option | Default | |
 |---|---|---|
-| `spec` | (required) | Path of the spec file, relative to the working directory, or the spec as an object. `$ref`s to other files are followed. |
+| `spec` | (required) | Path of the spec file, relative to the working directory, or the spec as an object. `$ref`s to other local files are followed, and so are `$ref`s to a schema's `$id` (OpenAPI 3.1) or to a JSON Schema meta-schema. Other remote URLs are not fetched; the spec fails to load. |
 | `strict` | `false` | Fail on response properties that the schema does not document. |
 | `coverage` | `false` | Report documented responses that no test checked. `{ failOnUncovered: true }` fails the run when there are any. `{ output }` changes the report file (default `openapi-coverage.json`). |
 | `ignorePaths` | `[]` | Paths to skip in checks and in the coverage report. |
@@ -210,6 +227,7 @@ Each has a regression test.
 
 | Issue | |
 |---|---|
+| [#216](https://github.com/openapi-library/OpenAPIValidators/issues/216) | `$ref` to a schema in another file |
 | [#226](https://github.com/openapi-library/OpenAPIValidators/issues/226) | Range (`4XX`) and `default` responses, including a shared `$ref` response |
 | [#229](https://github.com/openapi-library/OpenAPIValidators/issues/229) | A literal path segment wins over a parameter |
 | [#240](https://github.com/openapi-library/OpenAPIValidators/issues/240) | `nullable` in OpenAPI 3.0 |
@@ -219,7 +237,9 @@ Each has a regression test.
 | [#277](https://github.com/openapi-library/OpenAPIValidators/issues/277) | String formats in OpenAPI 3.1 |
 | [#286](https://github.com/openapi-library/OpenAPIValidators/issues/286) | `:` in a path is a literal character |
 | [#288](https://github.com/openapi-library/OpenAPIValidators/issues/288) | Wildcard content types (`*/*`, `application/*`) |
+| [#296](https://github.com/openapi-library/OpenAPIValidators/issues/296) | The failure message explains why `additionalProperties: false` in an `allOf` member rejects the other members' properties |
 | [#299](https://github.com/openapi-library/OpenAPIValidators/issues/299) | Responses documented without a body |
+| [#301](https://github.com/openapi-library/OpenAPIValidators/issues/301) | Of two paths that differ only in parameter names, the one that documents the request's method wins |
 
 ## License
 
