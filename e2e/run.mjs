@@ -69,6 +69,8 @@ async function interrupt(cwd, bin, args, signal) {
  * to press (`stdin`) or a function to call, and the text to wait for. The watch prompt reads
  * keys from stdin even when it is not a terminal.
  */
+const QUIT_WITH_KEY = process.platform === 'win32';
+
 async function watch(cwd, bin, args, steps, env = {}) {
   const scratch = mkdtempSync(join(workspace, 'watch-'));
   const temporary = join(scratch, 'tmp');
@@ -94,8 +96,17 @@ async function watch(cwd, bin, args, steps, env = {}) {
       break;
     }
   }
-  child.kill('SIGTERM');
-  await exited;
+  if (QUIT_WITH_KEY) {
+    // Windows has no signals: child.kill would end the process before it can clean up.
+    // Quit the way a user does, with "q", and kill only if that does not end it.
+    child.stdin.write('q');
+    const timer = setTimeout(() => child.kill(), 20_000);
+    await exited;
+    clearTimeout(timer);
+  } else {
+    child.kill('SIGTERM');
+    await exited;
+  }
   const leftovers = readdirSync(temporary).filter((name) => name.startsWith('openapi-matchers-'));
   return { ok: ok && leftovers.length === 0, output: `left: ${leftovers.join(', ')}\n${output}` };
 }
