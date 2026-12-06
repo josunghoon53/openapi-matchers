@@ -17,6 +17,14 @@ const spec = loadSpec({
       },
       LoosePet: { oneOf: [{ $ref: '#/components/schemas/Cat' }, { $ref: '#/components/schemas/Dog' }] },
       Either: { oneOf: [{ type: 'string' }, { type: 'string', maxLength: 3 }] },
+      Base: { type: 'object', required: ['id'], properties: { id: { type: 'integer' } } },
+      BasedPet: { allOf: [{ $ref: '#/components/schemas/Base' }, { oneOf: [{ $ref: '#/components/schemas/Cat' }, { $ref: '#/components/schemas/Dog' }] }] },
+      IdPet: {
+        type: 'object',
+        required: ['id'],
+        properties: { id: { type: 'integer' } },
+        oneOf: [{ $ref: '#/components/schemas/Cat' }, { $ref: '#/components/schemas/Dog' }],
+      },
       Box: {
         type: 'object',
         required: ['size'],
@@ -71,5 +79,13 @@ describe('formatAjvErrors', () => {
     expect(errorsFor('Either', 'ab')).toEqual([
       { instancePath: '', message: 'matches more than one oneOf schema (oneOf[0], oneOf[1]); it must match exactly one' },
     ]);
+  });
+  it('keeps errors from keywords next to a failed oneOf', () => {
+    expect(errorsFor('IdPet', { kind: 'Cat', meow: 'x' })).toEqual([
+      { instancePath: '', message: 'does not match any oneOf schema; closest is Cat' },
+      { instancePath: '/meow', message: 'must be boolean, received "x" (string)' },
+      { instancePath: '/id', message: 'is required but missing' },
+    ]);
+    expect(errorsFor('BasedPet', { id: 'abc' })).toContainEqual({ instancePath: '/id', message: 'must be integer, received "abc" (string)' });
   });
 });

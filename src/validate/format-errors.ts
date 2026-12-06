@@ -16,19 +16,42 @@ type Schema = Record<string, any>;
  */
 export function formatAjvErrors(ajv: Ajv2020, errors: ErrorObject[], prefix = ''): FormattedError[] {
   const compositions = outermostCompositionErrors(errors);
+  // Errors that a failed oneOf/anyOf's branches produce are reported with that composition, so they
+  // are left out below. Errors from keywords next to the composition are kept.
+  const branchErrors = compositions.flatMap((composition) => errorsOfBranches(ajv, composition));
   const result: FormattedError[] = [];
 
   for (const error of errors) {
     if (compositions.includes(error)) {
       result.push(...formatCompositionError(ajv, error, prefix));
-    } else if (!compositions.some((composition) => isWithin(error.instancePath, composition.instancePath))) {
-      // Errors under a failed oneOf/anyOf belong to its branches, which are reported above.
-      // Ajv does not say which schema an error came from once a $ref is crossed, so all of them are dropped.
+    } else if (!branchErrors.some((branchError) => isSameError(branchError, error))) {
       result.push(formatError(error, prefix));
     }
   }
 
   return dedupe(result);
+}
+
+/** Validates the composition's value against each branch, with paths relative to the whole value. */
+function errorsOfBranches(ajv: Ajv2020, composition: ErrorObject): ErrorObject[] {
+  const parent = (composition.parentSchema ?? {}) as Schema;
+  const branches: unknown[] = Array.isArray(parent[composition.keyword]) ? parent[composition.keyword] : [];
+
+  return branches.flatMap((branch) => {
+    const validate = ajv.compile(branch as Schema);
+    if (validate(composition.data)) return [];
+    return (validate.errors ?? []).map((error) => ({ ...error, instancePath: composition.instancePath + error.instancePath }));
+  });
+}
+
+/** Ajv's verbose errors keep the schema object they came from, so the same check gives the same parentSchema. */
+function isSameError(a: ErrorObject, b: ErrorObject): boolean {
+  return (
+    a.instancePath === b.instancePath &&
+    a.keyword === b.keyword &&
+    a.parentSchema === b.parentSchema &&
+    JSON.stringify(a.params) === JSON.stringify(b.params)
+  );
 }
 
 function outermostCompositionErrors(errors: ErrorObject[]): ErrorObject[] {
