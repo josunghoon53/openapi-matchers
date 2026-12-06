@@ -84,6 +84,15 @@ function formatCompositionError(ajv: Ajv2020, error: ErrorObject, prefix: string
     return [{ instancePath, message: `must match a schema in ${error.keyword}` }];
   }
 
+  // `anyOf: [schema, { type: 'null' }]` is how a nullable schema reads (also after 3.0 conversion).
+  // A non-null value was meant for the other branch, so its errors are the whole story.
+  const nullIndex = branches.findIndex(isNullSchema);
+  if (error.keyword === 'anyOf' && branches.length === 2 && nullIndex !== -1 && error.data !== null) {
+    const validate = ajv.compile(branches[1 - nullIndex] as Schema);
+    validate(error.data);
+    return formatAjvErrors(ajv, validate.errors ?? [], instancePath);
+  }
+
   const index = discriminatorBranch(parent, branches, error.data) ?? closestBranch(ajv, branches, error.data);
   const validate = ajv.compile(branches[index] as Schema);
   validate(error.data);
@@ -113,21 +122,30 @@ function discriminatorBranch(parent: Schema, branches: unknown[], data: unknown)
   return index === -1 ? undefined : index;
 }
 
-/** Without a discriminator, the closest branch is the one with the fewest errors. */
+/**
+ * Without a discriminator, the closest branch is the one with the fewest errors. A branch whose
+ * type does not fit the value at all ranks last, however few errors it has.
+ */
 function closestBranch(ajv: Ajv2020, branches: unknown[], data: unknown): number {
   let closest = 0;
-  let fewest = Number.POSITIVE_INFINITY;
+  let best: { wrongType: boolean; count: number } | undefined;
 
   for (const [index, branch] of branches.entries()) {
     const validate = ajv.compile(branch as Schema);
-    const count = validate(data) ? 0 : (validate.errors?.length ?? 0);
-    if (count < fewest) {
+    const errors = validate(data) ? [] : (validate.errors ?? []);
+    const wrongType = errors.some((branchError) => branchError.instancePath === '' && branchError.keyword === 'type');
+    const count = errors.length;
+    if (best === undefined || Number(wrongType) < Number(best.wrongType) || (wrongType === best.wrongType && count < best.count)) {
       closest = index;
-      fewest = count;
+      best = { wrongType, count };
     }
   }
 
   return closest;
+}
+
+function isNullSchema(schema: unknown): boolean {
+  return schema !== null && typeof schema === 'object' && Object.keys(schema).length === 1 && (schema as Schema).type === 'null';
 }
 
 function branchName(branch: unknown, keyword: string, index: number): string {

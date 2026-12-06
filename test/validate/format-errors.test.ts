@@ -17,6 +17,9 @@ const spec = loadSpec({
       },
       LoosePet: { oneOf: [{ $ref: '#/components/schemas/Cat' }, { $ref: '#/components/schemas/Dog' }] },
       Either: { oneOf: [{ type: 'string' }, { type: 'string', maxLength: 3 }] },
+      Owner: { type: 'object', required: ['a', 'b'], properties: { a: { type: 'string' }, b: { type: 'string' } } },
+      OwnerOrText: { anyOf: [{ $ref: '#/components/schemas/Owner' }, { type: 'string' }] },
+      MaybeOwner: { anyOf: [{ $ref: '#/components/schemas/Owner' }, { type: 'null' }] },
       Base: { type: 'object', required: ['id'], properties: { id: { type: 'integer' } } },
       BasedPet: { allOf: [{ $ref: '#/components/schemas/Base' }, { oneOf: [{ $ref: '#/components/schemas/Cat' }, { $ref: '#/components/schemas/Dog' }] }] },
       IdPet: {
@@ -87,5 +90,19 @@ describe('formatAjvErrors', () => {
       { instancePath: '/id', message: 'is required but missing' },
     ]);
     expect(errorsFor('BasedPet', { id: 'abc' })).toContainEqual({ instancePath: '/id', message: 'must be integer, received "abc" (string)' });
+  });
+  it('does not pick a branch whose type does not fit the value as the closest', () => {
+    expect(errorsFor('OwnerOrText', {})).toEqual([
+      { instancePath: '', message: 'does not match any anyOf schema; closest is Owner' },
+      { instancePath: '/a', message: 'is required but missing' },
+      { instancePath: '/b', message: 'is required but missing' },
+    ]);
+  });
+
+  it('reports the non-null branch directly for a nullable anyOf', () => {
+    expect(errorsFor('MaybeOwner', {})).toEqual([
+      { instancePath: '/a', message: 'is required but missing' },
+      { instancePath: '/b', message: 'is required but missing' },
+    ]);
   });
 });
