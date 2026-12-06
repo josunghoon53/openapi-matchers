@@ -127,4 +127,12 @@ describe('validateResponse', () => {
     ]);
     expect(validateResponse(split, response({ url: '/owners', body: 'str' })).ok).toBe(false);
   });
+  it('checks the body of an operation whose path item is in another file', () => {
+    const split = loadSpec(fixture('split/api.yaml'));
+
+    expect(validateResponse(split, response({ url: '/pets', body: [] })).ok).toBe(true);
+    expect(validateResponse(split, response({ url: '/pets', body: {} })).errors).toMatchObject([
+      { kind: 'body', instancePath: '$', message: 'must be array, received {} (object)' },
+    ]);
+  });
 });

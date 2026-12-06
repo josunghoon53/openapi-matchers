@@ -1,3 +1,4 @@
+import { deref } from '../spec/deref.js';
 import type { JsonObject, OpenApiDocument } from '../types.js';
 
 const HTTP_METHODS = ['get', 'put', 'post', 'delete', 'options', 'head', 'patch', 'trace'];
@@ -10,8 +11,14 @@ export type OperationLookup =
 /**
  * Finds the operation for a request. When several path templates match, the one with the most
  * literal segments wins (`/pets/mine` over `/pets/{id}`); on a tie, the first one in the spec.
+ * A path item that is a `$ref` is followed with `resolveRef`.
  */
-export function matchOperation(document: OpenApiDocument, method: string, url: string): OperationLookup {
+export function matchOperation(
+  document: OpenApiDocument,
+  method: string,
+  url: string,
+  resolveRef: (ref: string) => unknown,
+): OperationLookup {
   const pathname = trimTrailingSlash(new URL(url, 'http://localhost').pathname);
   const paths = document.paths ?? {};
   const templates = Object.keys(paths);
@@ -33,7 +40,7 @@ export function matchOperation(document: OpenApiDocument, method: string, url: s
     return { kind: 'path-not-found', pathname, suggestion: closestTemplate(pathname, templates) };
   }
 
-  const pathItem = paths[best.template] ?? {};
+  const pathItem = (deref(paths[best.template], resolveRef) ?? {}) as JsonObject;
   const operation = pathItem[method.toLowerCase()];
 
   if (operation === undefined || operation === null || typeof operation !== 'object') {

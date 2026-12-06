@@ -6,8 +6,9 @@ import type { OpenApiDocument } from '../../src/types.js';
 import { fixture } from '../helpers.js';
 
 const petstore = loadSpec(fixture('petstore-30.yaml')).document;
+const noRefs = () => undefined;
 const templateOf = (document: OpenApiDocument, method: string, url: string) => {
-  const result = matchOperation(document, method, url);
+  const result = matchOperation(document, method, url, noRefs);
   return result.kind === 'matched' ? result.pathTemplate : result.kind;
 };
 
@@ -32,7 +33,7 @@ describe('matchOperation', () => {
   });
 
   it('reports the documented methods when the method is missing', () => {
-    expect(matchOperation(petstore, 'PATCH', '/pets/42')).toEqual({
+    expect(matchOperation(petstore, 'PATCH', '/pets/42', noRefs)).toEqual({
       kind: 'method-not-allowed',
       pathTemplate: '/pets/{petId}',
       allowed: ['GET', 'DELETE'],
@@ -40,7 +41,7 @@ describe('matchOperation', () => {
   });
 
   it('suggests the closest path when none matches', () => {
-    expect(matchOperation(petstore, 'GET', '/petz/42')).toEqual({ kind: 'path-not-found', pathname: '/petz/42', suggestion: '/pets/{petId}' });
+    expect(matchOperation(petstore, 'GET', '/petz/42', noRefs)).toEqual({ kind: 'path-not-found', pathname: '/petz/42', suggestion: '/pets/{petId}' });
   });
 
   it('matches a parameter inside a segment', () => {
@@ -57,5 +58,22 @@ describe('matchOperation', () => {
   it('picks the template with more literal segments among several parameters (issue #229)', () => {
     const document = { openapi: '3.1.0', paths: { '/a/{x}/{y}': { get: {} }, '/a/{x}/b': { get: {} } } };
     expect(templateOf(document, 'GET', '/a/1/b')).toBe('/a/{x}/b');
+  });
+  it('follows a path item $ref to another file', () => {
+    const split = loadSpec(fixture('split/api.yaml'));
+    expect(matchOperation(split.document, 'GET', '/pets', split.resolveRef)).toMatchObject({
+      kind: 'matched',
+      pathTemplate: '/pets',
+      operation: { responses: { '200': { description: 'All pets' } } },
+    });
+  });
+
+  it('follows a path item $ref inside the document', () => {
+    const spec31 = loadSpec({
+      openapi: '3.1.0',
+      paths: { '/x': { $ref: '#/components/pathItems/X' } },
+      components: { pathItems: { X: { get: { responses: {} } } } },
+    });
+    expect(matchOperation(spec31.document, 'POST', '/x', spec31.resolveRef)).toEqual({ kind: 'method-not-allowed', pathTemplate: '/x', allowed: ['GET'] });
   });
 });

@@ -14,7 +14,7 @@ import { selectContent, selectResponse } from './select-response.js';
  */
 export function validateResponse(spec: Spec, response: unknown, options: ValidateOptions = {}): ValidationResult {
   const res = normalizeResponse(response);
-  const lookup = matchOperation(spec.document, res.method, res.url);
+  const lookup = matchOperation(spec.document, res.method, res.url, spec.resolveRef);
 
   if (lookup.kind === 'path-not-found') {
     const hint = lookup.suggestion ? ` Did you mean ${lookup.suggestion}?` : '';
