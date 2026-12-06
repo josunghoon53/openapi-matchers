@@ -1,0 +1,75 @@
+import { describe, expect, it } from 'vitest';
+
+import { loadSpec } from '../../src/spec/load-spec.js';
+import { formatAjvErrors } from '../../src/validate/format-errors.js';
+
+const spec = loadSpec({
+  openapi: '3.1.0',
+  info: { title: 't', version: '1' },
+  paths: {},
+  components: {
+    schemas: {
+      Cat: { type: 'object', required: ['kind', 'meow'], properties: { kind: { const: 'Cat' }, meow: { type: 'boolean' } } },
+      Dog: { type: 'object', required: ['kind', 'bark'], properties: { kind: { const: 'Dog' }, bark: { type: 'boolean' } } },
+      Pet: {
+        oneOf: [{ $ref: '#/components/schemas/Cat' }, { $ref: '#/components/schemas/Dog' }],
+        discriminator: { propertyName: 'kind' },
+      },
+      LoosePet: { oneOf: [{ $ref: '#/components/schemas/Cat' }, { $ref: '#/components/schemas/Dog' }] },
+      Either: { oneOf: [{ type: 'string' }, { type: 'string', maxLength: 3 }] },
+      Box: {
+        type: 'object',
+        required: ['size'],
+        additionalProperties: false,
+        properties: {
+          size: { type: 'integer' },
+          color: { enum: ['red', 'blue'] },
+          id: { type: 'string', format: 'uuid' },
+          pet: { $ref: '#/components/schemas/Pet' },
+          loose: { $ref: '#/components/schemas/LoosePet' },
+        },
+      },
+    },
+  },
+});
+
+const errorsFor = (schemaName: string, value: unknown) => {
+  const validate = spec.ajv.compile(spec.document.components?.schemas[schemaName]);
+  validate(value);
+  return formatAjvErrors(spec.ajv, validate.errors ?? []);
+};
+
+describe('formatAjvErrors', () => {
+  it('points a missing property at the property itself', () => {
+    expect(errorsFor('Box', {})).toEqual([{ instancePath: '/size', message: 'is required but missing' }]);
+  });
+
+  it('describes type, enum, format and additional property errors', () => {
+    expect(errorsFor('Box', { size: '3', color: 'green', id: 'x', extra: 1 })).toEqual([
+      { instancePath: '/extra', message: 'is not allowed by the schema' },
+      { instancePath: '/size', message: 'must be integer, received "3" (string)' },
+      { instancePath: '/color', message: 'must be one of ["red","blue"], received "green" (string)' },
+      { instancePath: '/id', message: 'must match format "uuid", received "x" (string)' },
+    ]);
+  });
+
+  it('uses the discriminator to show only the named branch', () => {
+    expect(errorsFor('Box', { size: 1, pet: { kind: 'Dog', bark: 'yes' } })).toEqual([
+      { instancePath: '/pet', message: 'does not match any oneOf schema; closest is Dog' },
+      { instancePath: '/pet/bark', message: 'must be boolean, received "yes" (string)' },
+    ]);
+  });
+
+  it('shows the branch with the fewest errors without a discriminator (issue #257)', () => {
+    expect(errorsFor('Box', { size: 1, loose: { kind: 'Dog', bark: 1 } })).toEqual([
+      { instancePath: '/loose', message: 'does not match any oneOf schema; closest is Dog' },
+      { instancePath: '/loose/bark', message: 'must be boolean, received 1 (number)' },
+    ]);
+  });
+
+  it('explains a value that matches more than one oneOf branch', () => {
+    expect(errorsFor('Either', 'ab')).toEqual([
+      { instancePath: '', message: 'matches more than one oneOf schema (oneOf[0], oneOf[1]); it must match exactly one' },
+    ]);
+  });
+});

@@ -1,0 +1,161 @@
+import type Ajv2020 from 'ajv/dist/2020.js';
+import type { ErrorObject } from 'ajv/dist/2020.js';
+
+export interface FormattedError {
+  /** JSON pointer into the checked value, "" for the value itself. */
+  instancePath: string;
+  message: string;
+}
+
+type Schema = Record<string, any>;
+
+/**
+ * Turns Ajv errors into one line per problem. For a failed oneOf or anyOf, Ajv reports every
+ * branch's errors; this shows only the branch the value was most likely meant to be.
+ * The spec must be loaded with Ajv's `verbose` option so that errors carry their schema and data.
+ */
+export function formatAjvErrors(ajv: Ajv2020, errors: ErrorObject[], prefix = ''): FormattedError[] {
+  const compositions = outermostCompositionErrors(errors);
+  const result: FormattedError[] = [];
+
+  for (const error of errors) {
+    if (compositions.includes(error)) {
+      result.push(...formatCompositionError(ajv, error, prefix));
+    } else if (!compositions.some((composition) => isWithin(error.instancePath, composition.instancePath))) {
+      // Errors under a failed oneOf/anyOf belong to its branches, which are reported above.
+      // Ajv does not say which schema an error came from once a $ref is crossed, so all of them are dropped.
+      result.push(formatError(error, prefix));
+    }
+  }
+
+  return dedupe(result);
+}
+
+function outermostCompositionErrors(errors: ErrorObject[]): ErrorObject[] {
+  const compositions = errors
+    .filter((error) => error.keyword === 'oneOf' || error.keyword === 'anyOf')
+    .sort((a, b) => a.instancePath.length - b.instancePath.length);
+  const outermost: ErrorObject[] = [];
+
+  for (const error of compositions) {
+    if (!outermost.some((outer) => isWithin(error.instancePath, outer.instancePath))) {
+      outermost.push(error);
+    }
+  }
+
+  return outermost;
+}
+
+function formatCompositionError(ajv: Ajv2020, error: ErrorObject, prefix: string): FormattedError[] {
+  const instancePath = prefix + error.instancePath;
+  const parent = (error.parentSchema ?? {}) as Schema;
+  const branches: unknown[] = Array.isArray(parent[error.keyword]) ? parent[error.keyword] : [];
+  const passing = (error.params as { passingSchemas?: number[] | null }).passingSchemas;
+
+  if (error.keyword === 'oneOf' && passing) {
+    const names = passing.map((index) => branchName(branches[index], error.keyword, index));
+    return [{ instancePath, message: `matches more than one oneOf schema (${names.join(', ')}); it must match exactly one` }];
+  }
+
+  if (branches.length === 0) {
+    return [{ instancePath, message: `must match a schema in ${error.keyword}` }];
+  }
+
+  const index = discriminatorBranch(parent, branches, error.data) ?? closestBranch(ajv, branches, error.data);
+  const validate = ajv.compile(branches[index] as Schema);
+  validate(error.data);
+
+  return [
+    {
+      instancePath,
+      message: `does not match any ${error.keyword} schema; closest is ${branchName(branches[index], error.keyword, index)}`,
+    },
+    ...formatAjvErrors(ajv, validate.errors ?? [], instancePath),
+  ];
+}
+
+/** With a discriminator, the branch is the one the discriminator value names. */
+function discriminatorBranch(parent: Schema, branches: unknown[], data: unknown): number | undefined {
+  const propertyName = parent.discriminator?.propertyName;
+  if (typeof propertyName !== 'string' || data === null || typeof data !== 'object') return undefined;
+
+  const value = (data as Record<string, unknown>)[propertyName];
+  if (typeof value !== 'string') return undefined;
+
+  const target: string = parent.discriminator.mapping?.[value] ?? value;
+  // A mapping value is either a reference or a schema name in components.schemas.
+  const fragment = target.includes('#') ? target.slice(target.indexOf('#')) : `#/components/schemas/${target}`;
+  const index = branches.findIndex((branch) => typeof (branch as Schema)?.$ref === 'string' && (branch as Schema).$ref.endsWith(fragment));
+
+  return index === -1 ? undefined : index;
+}
+
+/** Without a discriminator, the closest branch is the one with the fewest errors. */
+function closestBranch(ajv: Ajv2020, branches: unknown[], data: unknown): number {
+  let closest = 0;
+  let fewest = Number.POSITIVE_INFINITY;
+
+  for (const [index, branch] of branches.entries()) {
+    const validate = ajv.compile(branch as Schema);
+    const count = validate(data) ? 0 : (validate.errors?.length ?? 0);
+    if (count < fewest) {
+      closest = index;
+      fewest = count;
+    }
+  }
+
+  return closest;
+}
+
+function branchName(branch: unknown, keyword: string, index: number): string {
+  const ref = (branch as Schema | undefined)?.$ref;
+  if (typeof ref !== 'string') return `${keyword}[${index}]`;
+
+  const fragment = ref.slice(ref.indexOf('#') + 1);
+  const schemaName = /^\/components\/schemas\/([^/]+)$/.exec(fragment)?.[1];
+  return schemaName ? decodeURIComponent(schemaName) : `#${fragment}`;
+}
+
+function formatError(error: ErrorObject, prefix: string): FormattedError {
+  const instancePath = prefix + error.instancePath;
+  const params = error.params as Record<string, any>;
+
+  switch (error.keyword) {
+    case 'required':
+      return { instancePath: `${instancePath}/${escape(params.missingProperty)}`, message: 'is required but missing' };
+    case 'additionalProperties':
+      return { instancePath: `${instancePath}/${escape(params.additionalProperty)}`, message: 'is not allowed by the schema' };
+    case 'unevaluatedProperties':
+      return { instancePath: `${instancePath}/${escape(params.unevaluatedProperty)}`, message: 'is not allowed by the schema' };
+    case 'type':
+      return { instancePath, message: `must be ${[params.type].flat().join(' or ')}, received ${describe(error.data)}` };
+    case 'enum':
+      return { instancePath, message: `must be one of ${JSON.stringify(params.allowedValues)}, received ${describe(error.data)}` };
+    case 'const':
+      return { instancePath, message: `must be ${JSON.stringify(params.allowedValue)}, received ${describe(error.data)}` };
+    case 'format':
+      return { instancePath, message: `must match format "${params.format}", received ${describe(error.data)}` };
+    default:
+      return { instancePath, message: `${error.message ?? `fails ${error.keyword}`}, received ${describe(error.data)}` };
+  }
+}
+
+function describe(value: unknown): string {
+  const kind = value === null ? 'null' : Array.isArray(value) ? 'array' : typeof value;
+  const json = JSON.stringify(value) ?? String(value);
+  return `${json.length > 60 ? `${json.slice(0, 57)}...` : json} (${kind})`;
+}
+
+const escape = (segment: string) => segment.replace(/~/g, '~0').replace(/\//g, '~1');
+
+const isWithin = (path: string, parent: string) => path === parent || path.startsWith(`${parent}/`);
+
+function dedupe(errors: FormattedError[]): FormattedError[] {
+  const seen = new Set<string>();
+  return errors.filter((error) => {
+    const key = `${error.instancePath}\n${error.message}`;
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+}
