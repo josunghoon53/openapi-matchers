@@ -80,6 +80,16 @@ describe('matchOperation', () => {
     expect(templateOf(document, 'POST', '/items:other')).toBe('path-not-found');
   });
 
+  it('matches literal segments with non-ASCII characters or spaces, however the request encodes them', () => {
+    const document = { openapi: '3.1.0', paths: { '/카테고리': { get: {} }, '/a b/{id}': { get: {} }, '/c%20d': { get: {} } } };
+    expect(templateOf(document, 'GET', '/카테고리')).toBe('/카테고리');
+    expect(templateOf(document, 'GET', `/${encodeURIComponent('카테고리')}`)).toBe('/카테고리');
+    expect(templateOf(document, 'GET', '/a b/1')).toBe('/a b/{id}');
+    expect(templateOf(document, 'GET', '/a%20b/1')).toBe('/a b/{id}');
+    expect(templateOf(document, 'GET', '/c d')).toBe('/c%20d');
+    expect(templateOf(document, 'GET', '/%E0%A4%A')).toBe('path-not-found');
+  });
+
   it('picks the template with more literal segments among several parameters (issue #229)', () => {
     const document = { openapi: '3.1.0', paths: { '/a/{x}/{y}': { get: {} }, '/a/{x}/b': { get: {} } } };
     expect(templateOf(document, 'GET', '/a/1/b')).toBe('/a/{x}/b');

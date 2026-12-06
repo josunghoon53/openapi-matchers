@@ -132,7 +132,7 @@ function matchTemplate(template: string, path: string): number | undefined {
     const actual = pathSegments[index]!;
 
     if (!segment.includes('{')) {
-      if (segment !== actual) return undefined;
+      if (decodeSegment(segment) !== decodeSegment(actual)) return undefined;
       literals += 1;
     } else if (!segmentPattern(segment).test(actual)) {
       return undefined;
@@ -140,6 +140,19 @@ function matchTemplate(template: string, path: string): number | undefined {
   }
 
   return literals;
+}
+
+/**
+ * A request path arrives percent-encoded (`/%EC%B9%B4...`, `/a%20b`) while the spec usually writes
+ * the characters themselves, so literal segments are compared decoded. Text that is not valid
+ * percent-encoding is compared as it is.
+ */
+function decodeSegment(segment: string): string {
+  try {
+    return decodeURIComponent(segment);
+  } catch {
+    return segment;
+  }
 }
 
 function segmentPattern(segment: string): RegExp {
