@@ -2,7 +2,7 @@
 // Versions can be changed for CI: JEST_VERSION, VITEST_VERSION, TS_VERSION.
 // With the argument `examples`, runs the projects in examples/ instead, with the versions they list.
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
-import { appendFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync } from 'node:fs';
+import { appendFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -20,7 +20,9 @@ const npmCommand = npmCli ? process.execPath : process.platform === 'win32' ? 'n
 const npmPrefix = npmCli ? [npmCli] : [];
 const shell = !npmCli && process.platform === 'win32';
 
-const workspace = mkdtempSync(join(tmpdir(), 'openapi-matchers-e2e-'));
+// On Windows the temp directory can be a short path (C:\Users\RUNNER~1). Vitest uses the long path for the
+// project root, so a module loaded through the short one would be a second copy of Vitest with its own expect.
+const workspace = realpathSync.native(mkdtempSync(join(tmpdir(), 'openapi-matchers-e2e-')));
 let failures = 0;
 
 function npm(cwd, args) {
