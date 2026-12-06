@@ -62,6 +62,42 @@ async function interrupt(cwd, bin, args, signal) {
   return { ok: existsSync(ready) && status !== 0 && leftovers.length === 0, output: `exit: ${status}, left: ${leftovers.join(', ')}\n${output}` };
 }
 
+/**
+ * Starts a runner in watch mode, waits for each step's output, then stops it. A step is a key
+ * to press (`stdin`) or a function to call, and the text to wait for. The watch prompt reads
+ * keys from stdin even when it is not a terminal.
+ */
+async function watch(cwd, bin, args, steps, env = {}) {
+  const scratch = mkdtempSync(join(workspace, 'watch-'));
+  const temporary = join(scratch, 'tmp');
+  mkdirSync(temporary);
+  const child = spawn(process.execPath, [join(cwd, 'node_modules', bin), ...args], {
+    cwd,
+    env: { ...process.env, TMPDIR: temporary, TEMP: temporary, TMP: temporary, CI: '', ...env },
+  });
+  let output = '';
+  child.stdout.on('data', (chunk) => (output += chunk));
+  child.stderr.on('data', (chunk) => (output += chunk));
+  const exited = new Promise((resolve) => child.on('exit', resolve));
+
+  let ok = true;
+  for (const { stdin, action, until, count = 1 } of steps) {
+    if (stdin) child.stdin.write(stdin);
+    action?.();
+    const deadline = Date.now() + 20_000;
+    while (output.split(until).length - 1 < count && Date.now() < deadline) await new Promise((resolve) => setTimeout(resolve, 20));
+    if (output.split(until).length - 1 < count) {
+      ok = false;
+      output += `\n[e2e] timed out waiting for ${count} x "${until}"`;
+      break;
+    }
+  }
+  child.kill('SIGTERM');
+  await exited;
+  const leftovers = readdirSync(temporary).filter((name) => name.startsWith('openapi-matchers-'));
+  return { ok: ok && leftovers.length === 0, output: `left: ${leftovers.join(', ')}\n${output}` };
+}
+
 function check(name, ok, output) {
   console.log(`${ok ? 'ok  ' : 'FAIL'} ${name}`);
   if (!ok) {
@@ -103,6 +139,12 @@ async function packageChecks(tarball) {
       check(`jest: ${signal} removes the coverage directory`, result.ok, result.output);
     }
   }
+  // Jest runs the global setup and teardown for every run in watch mode, so each run reports.
+  result = await watch(jestDir, 'jest/bin/jest.js', ['--watchAll'], [
+    { until: '2/10 documented responses tested' },
+    { stdin: 'a', until: '2/10 documented responses tested', count: 2 },
+  ], { FAIL_ON_UNCOVERED: '1' });
+  check('jest --watchAll: reports every run, failOnUncovered does not stop watching', result.ok && result.output.includes('failOnUncovered applies to single runs'), result.output);
   result = run(jestDir, ['jest', '-c', 'jest.no-globals.config.js']);
   check('jest: injectGlobals false', result.status === 0, result.output);
   result = run(jestDir, ['tsc', '-p', '.']);

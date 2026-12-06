@@ -24,11 +24,19 @@ export function startCoverage(): string {
   return directory;
 }
 
+export interface FinishOptions {
+  /**
+   * The runner keeps watching after this run. failOnUncovered then only prints the count:
+   * throwing would stop Jest's watch mode, and a rerun of a few files would always fail.
+   */
+  watch?: boolean;
+}
+
 /**
  * Merges what the workers wrote, prints a summary, writes the JSON reports and removes the
  * directory. Throws when failOnUncovered is set and a documented response was not tested.
  */
-export function finishCoverage(directory: string, log: (message: string) => void = console.log): void {
+export function finishCoverage(directory: string, log: (message: string) => void = console.log, options: FinishOptions = {}): void {
   const files = readCoverageFiles(directory, log);
 
   removeNow(directory);
@@ -45,6 +53,10 @@ export function finishCoverage(directory: string, log: (message: string) => void
 
   const missing = [...reports.values()].reduce((sum, report) => sum + report.uncovered.length, 0);
   if (missing > 0 && files.some((file) => file.failOnUncovered)) {
+    if (options.watch) {
+      log(`OpenAPI coverage: ${missing} documented responses were not tested (failOnUncovered applies to single runs, not to watch mode)`);
+      return;
+    }
     throw new Error(`OpenAPI coverage: ${missing} documented responses were not tested (failOnUncovered)`);
   }
 }
