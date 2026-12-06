@@ -1,0 +1,47 @@
+import { randomUUID } from 'node:crypto';
+import { writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+
+import { coverageKey, type CoverageItem } from './list-operations.js';
+
+/** The global setup sets this to the directory where workers write what they tested. */
+export const COVERAGE_DIR_ENV = 'OPENAPI_MATCHERS_COVERAGE_DIR';
+
+/** What one test worker writes: the documented responses and the ones its tests checked. */
+export interface CoverageFile {
+  spec: string;
+  output?: string;
+  failOnUncovered?: boolean;
+  operations: CoverageItem[];
+  covered: CoverageItem[];
+}
+
+/**
+ * Records the responses a worker's tests checked. Test files run in several workers, so each
+ * recorder writes its own file, and the global teardown merges them.
+ */
+export class CoverageRecorder {
+  private readonly file: string;
+  private readonly covered = new Map<string, CoverageItem>();
+
+  constructor(
+    directory: string,
+    private readonly base: Omit<CoverageFile, 'covered'>,
+  ) {
+    this.file = join(directory, `${process.pid}-${randomUUID()}.json`);
+    this.write();
+  }
+
+  record(item: CoverageItem): void {
+    const key = coverageKey(item);
+    if (this.covered.has(key)) return;
+
+    this.covered.set(key, item);
+    this.write();
+  }
+
+  private write(): void {
+    const file: CoverageFile = { ...this.base, covered: [...this.covered.values()] };
+    writeFileSync(this.file, JSON.stringify(file));
+  }
+}

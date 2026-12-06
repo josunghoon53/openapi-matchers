@@ -1,0 +1,92 @@
+import { existsSync, mkdtempSync, readdirSync, readFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+import { afterEach, describe, expect, it } from 'vitest';
+
+import { COVERAGE_DIR_ENV, CoverageRecorder } from '../../src/coverage/recorder.js';
+import { buildReports, finishCoverage, formatReport, startCoverage } from '../../src/coverage/report.js';
+
+const getPets = { path: '/pets', method: 'GET', status: '200' };
+const postPets = { path: '/pets', method: 'POST', status: '201' };
+const operations = [getPets, postPets];
+
+const scratch = () => mkdtempSync(join(tmpdir(), 'om-report-test-'));
+
+afterEach(() => {
+  delete process.env[COVERAGE_DIR_ENV];
+});
+
+describe('CoverageRecorder', () => {
+  it('writes the documented responses at once and adds each tested response one time', () => {
+    const directory = scratch();
+    const recorder = new CoverageRecorder(directory, { spec: 'api.yaml', operations });
+    const [file] = readdirSync(directory) as [string];
+
+    expect(JSON.parse(readFileSync(join(directory, file), 'utf8')).covered).toEqual([]);
+
+    recorder.record(getPets);
+    recorder.record(getPets);
+
+    expect(JSON.parse(readFileSync(join(directory, file), 'utf8'))).toEqual({ spec: 'api.yaml', operations, covered: [getPets] });
+  });
+});
+
+describe('buildReports', () => {
+  it('merges the files of several workers', () => {
+    const reports = buildReports([
+      { spec: 'api.yaml', operations, covered: [getPets] },
+      { spec: 'api.yaml', operations, covered: [getPets] },
+    ]);
+
+    expect(reports).toEqual([{ spec: 'api.yaml', total: 2, covered: [getPets], uncovered: [postPets] }]);
+  });
+});
+
+describe('formatReport', () => {
+  it('prints the count and the responses that were not tested', () => {
+    expect(formatReport({ spec: 'api.yaml', total: 2, covered: [getPets], uncovered: [postPets] })).toBe(
+      ['OpenAPI coverage (api.yaml): 1/2 documented responses tested', 'Not tested:', '  POST /pets 201'].join('\n'),
+    );
+  });
+});
+
+describe('startCoverage and finishCoverage', () => {
+  it('passes the directory in the environment, then reports, writes the JSON file and cleans up', () => {
+    const directory = startCoverage();
+    const output = join(scratch(), 'coverage.json');
+    const logs: string[] = [];
+
+    expect(process.env[COVERAGE_DIR_ENV]).toBe(directory);
+
+    new CoverageRecorder(directory, { spec: 'api.yaml', output, operations }).record(getPets);
+    finishCoverage(directory, (message) => logs.push(message));
+
+    expect(logs).toEqual([formatReport({ spec: 'api.yaml', total: 2, covered: [getPets], uncovered: [postPets] })]);
+    expect(JSON.parse(readFileSync(output, 'utf8'))).toEqual({
+      specs: [{ spec: 'api.yaml', total: 2, covered: [getPets], uncovered: [postPets] }],
+    });
+    expect(existsSync(directory)).toBe(false);
+  });
+
+  it('throws when failOnUncovered is set and a response was not tested', () => {
+    const directory = startCoverage();
+    const output = join(scratch(), 'coverage.json');
+
+    new CoverageRecorder(directory, { spec: 'api.yaml', output, failOnUncovered: true, operations }).record(getPets);
+
+    expect(() => finishCoverage(directory, () => {})).toThrow(
+      'OpenAPI coverage: 1 documented responses were not tested (failOnUncovered)',
+    );
+  });
+
+  it('does nothing when no worker turned coverage on', () => {
+    const directory = startCoverage();
+    const logs: string[] = [];
+
+    finishCoverage(directory, (message) => logs.push(message));
+
+    expect(logs).toEqual([]);
+    expect(existsSync(directory)).toBe(false);
+  });
+});
