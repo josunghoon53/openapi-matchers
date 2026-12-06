@@ -20,7 +20,7 @@ export function startCoverage(): string {
 }
 
 /**
- * Merges what the workers wrote, prints a summary, writes the JSON report and removes the
+ * Merges what the workers wrote, prints a summary, writes the JSON reports and removes the
  * directory. Throws when failOnUncovered is set and a documented response was not tested.
  */
 export function finishCoverage(directory: string, log: (message: string) => void = console.log): void {
@@ -31,13 +31,15 @@ export function finishCoverage(directory: string, log: (message: string) => void
   rmSync(directory, { recursive: true, force: true });
   if (files.length === 0) return;
 
-  const reports = buildReports(files);
-  for (const report of reports) log(formatReport(report));
+  const reports = mergeBySpec(files);
+  for (const report of reports.values()) log(formatReport(report));
 
-  const [first] = files as [CoverageFile];
-  writeFileSync(resolve(first.output ?? 'openapi-coverage.json'), `${JSON.stringify({ specs: reports }, null, 2)}\n`);
+  for (const [output, specIds] of outputsOf(files)) {
+    const specs = [...reports].filter(([specId]) => specIds.has(specId)).map(([, report]) => report);
+    writeFileSync(output, `${JSON.stringify({ specs }, null, 2)}\n`);
+  }
 
-  const missing = reports.reduce((sum, report) => sum + report.uncovered.length, 0);
+  const missing = [...reports.values()].reduce((sum, report) => sum + report.uncovered.length, 0);
   if (missing > 0 && files.some((file) => file.failOnUncovered)) {
     throw new Error(`OpenAPI coverage: ${missing} documented responses were not tested (failOnUncovered)`);
   }
@@ -45,25 +47,53 @@ export function finishCoverage(directory: string, log: (message: string) => void
 
 /** Groups worker files by spec and works out which documented responses no test checked. */
 export function buildReports(files: readonly CoverageFile[]): CoverageReport[] {
-  const bySpec = new Map<string, { operations: Map<string, CoverageItem>; covered: Set<string>; ignored: Set<string> }>();
+  return [...mergeBySpec(files).values()];
+}
+
+interface SpecEntry {
+  spec: string;
+  operations: Map<string, CoverageItem>;
+  covered: Set<string>;
+  ignored: Set<string>;
+}
+
+/** The reports keyed by specId, in the order the specs first appear. */
+function mergeBySpec(files: readonly CoverageFile[]): Map<string, CoverageReport> {
+  const bySpec = new Map<string, SpecEntry>();
 
   for (const file of files) {
-    const entry = bySpec.get(file.spec) ?? { operations: new Map(), covered: new Set<string>(), ignored: new Set<string>() };
+    const entry = bySpec.get(file.specId) ?? { spec: file.spec, operations: new Map(), covered: new Set(), ignored: new Set() };
     for (const item of file.operations) entry.operations.set(coverageKey(item), item);
     for (const item of file.covered) entry.covered.add(coverageKey(item));
     for (const path of file.ignored ?? []) entry.ignored.add(path);
-    bySpec.set(file.spec, entry);
+    bySpec.set(file.specId, entry);
   }
 
-  return [...bySpec].map(([spec, { operations, covered, ignored }]) => {
+  const reports = new Map<string, CoverageReport>();
+
+  for (const [specId, { spec, operations, covered, ignored }] of bySpec) {
     const items = [...operations.values()].filter((item) => !ignored.has(item.path));
-    return {
+    reports.set(specId, {
       spec,
       total: items.length,
       covered: items.filter((item) => covered.has(coverageKey(item))),
       uncovered: items.filter((item) => !covered.has(coverageKey(item))),
-    };
-  });
+    });
+  }
+
+  return reports;
+}
+
+/** Each output file, with the specs whose workers asked for it. */
+function outputsOf(files: readonly CoverageFile[]): Map<string, Set<string>> {
+  const outputs = new Map<string, Set<string>>();
+
+  for (const file of files) {
+    const output = resolve(file.output ?? 'openapi-coverage.json');
+    outputs.set(output, (outputs.get(output) ?? new Set<string>()).add(file.specId));
+  }
+
+  return outputs;
 }
 
 export function formatReport(report: CoverageReport): string {

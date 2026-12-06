@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto';
+
 import { HTTP_METHODS } from '../match/match-operation.js';
 import { deref } from '../spec/deref.js';
 import type { JsonObject, Spec } from '../types.js';
@@ -32,3 +34,12 @@ export function listOperations(spec: Spec): CoverageItem[] {
 
 /** A key that is the same for the same documented response. */
 export const coverageKey = (item: CoverageItem) => `${item.method} ${item.path} ${item.status}`;
+
+/**
+ * Tells specs apart when the report merges worker files: the file URL of a spec file, or a hash
+ * of a spec passed as an object. Two files can have the same name, and every object spec is "spec".
+ */
+export function specIdentity(spec: Spec): string {
+  if (spec.rootKey.startsWith('file:')) return spec.rootKey;
+  return `sha256:${createHash('sha256').update(JSON.stringify(spec.document)).digest('hex')}`;
+}

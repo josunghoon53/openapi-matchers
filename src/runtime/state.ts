@@ -1,6 +1,6 @@
 import { resolve } from 'node:path';
 
-import { listOperations } from '../coverage/list-operations.js';
+import { listOperations, specIdentity } from '../coverage/list-operations.js';
 import { COVERAGE_DIR_ENV, CoverageRecorder } from '../coverage/recorder.js';
 import { loadSpec } from '../spec/load-spec.js';
 import type { Spec } from '../types.js';
@@ -63,5 +63,5 @@ function createRecorder(
   const settings = coverage === true ? {} : coverage;
   const operations = listOperations(spec).filter((item) => !isIgnored(ignorePaths, item.path));
 
-  return new CoverageRecorder(directory, { spec: spec.name, ...settings, operations });
+  return new CoverageRecorder(directory, { spec: spec.name, specId: specIdentity(spec), ...settings, operations });
 }

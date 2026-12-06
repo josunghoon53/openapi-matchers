@@ -20,7 +20,7 @@ describe('Jest global setup and teardown', () => {
 
     globalSetup();
     const directory = process.env[COVERAGE_DIR_ENV] as string;
-    new CoverageRecorder(directory, { spec: 'api.yaml', output, operations: [{ path: '/pets', method: 'GET', status: '200' }] });
+    new CoverageRecorder(directory, { spec: 'api.yaml', specId: 'file:///api.yaml', output, operations: [{ path: '/pets', method: 'GET', status: '200' }] });
     globalTeardown();
 
     expect(JSON.parse(readFileSync(output, 'utf8')).specs[0].uncovered).toHaveLength(1);

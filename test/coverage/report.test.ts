@@ -20,7 +20,7 @@ afterEach(() => {
 describe('CoverageRecorder', () => {
   it('writes the documented responses at once and adds each tested response one time', () => {
     const directory = scratch();
-    const recorder = new CoverageRecorder(directory, { spec: 'api.yaml', operations });
+    const recorder = new CoverageRecorder(directory, { spec: 'api.yaml', specId: 'file:///api.yaml', operations });
     const [file] = readdirSync(directory) as [string];
 
     expect(JSON.parse(readFileSync(join(directory, file), 'utf8')).covered).toEqual([]);
@@ -28,15 +28,15 @@ describe('CoverageRecorder', () => {
     recorder.record(getPets);
     recorder.record(getPets);
 
-    expect(JSON.parse(readFileSync(join(directory, file), 'utf8'))).toEqual({ spec: 'api.yaml', operations, covered: [getPets] });
+    expect(JSON.parse(readFileSync(join(directory, file), 'utf8'))).toEqual({ spec: 'api.yaml', specId: 'file:///api.yaml', operations, covered: [getPets] });
   });
 });
 
 describe('buildReports', () => {
   it('merges the files of several workers', () => {
     const reports = buildReports([
-      { spec: 'api.yaml', operations, covered: [getPets] },
-      { spec: 'api.yaml', operations, covered: [getPets] },
+      { spec: 'api.yaml', specId: 'file:///api.yaml', operations, covered: [getPets] },
+      { spec: 'api.yaml', specId: 'file:///api.yaml', operations, covered: [getPets] },
     ]);
 
     expect(reports).toEqual([{ spec: 'api.yaml', total: 2, covered: [getPets], uncovered: [postPets] }]);
@@ -46,11 +46,22 @@ describe('buildReports', () => {
     const getPet = { path: '/pets/{petId}', method: 'GET', status: '200' };
     const deletePet = { path: '/pets/{petId}', method: 'DELETE', status: '204' };
     const reports = buildReports([
-      { spec: 'api.yaml', operations: [...operations, getPet, deletePet], covered: [getPets] },
-      { spec: 'api.yaml', operations: [...operations, getPet, deletePet], covered: [], ignored: ['/pets/{petId}'] },
+      { spec: 'api.yaml', specId: 'file:///api.yaml', operations: [...operations, getPet, deletePet], covered: [getPets] },
+      { spec: 'api.yaml', specId: 'file:///api.yaml', operations: [...operations, getPet, deletePet], covered: [], ignored: ['/pets/{petId}'] },
     ]);
 
     expect(reports).toEqual([{ spec: 'api.yaml', total: 2, covered: [getPets], uncovered: [postPets] }]);
+  });
+  it('keeps specs apart that have the same file name', () => {
+    const reports = buildReports([
+      { spec: 'openapi.yaml', specId: 'file:///a/openapi.yaml', operations: [getPets], covered: [] },
+      { spec: 'openapi.yaml', specId: 'file:///b/openapi.yaml', operations: [postPets], covered: [] },
+    ]);
+
+    expect(reports).toEqual([
+      { spec: 'openapi.yaml', total: 1, covered: [], uncovered: [getPets] },
+      { spec: 'openapi.yaml', total: 1, covered: [], uncovered: [postPets] },
+    ]);
   });
 });
 
@@ -70,7 +81,7 @@ describe('startCoverage and finishCoverage', () => {
 
     expect(process.env[COVERAGE_DIR_ENV]).toBe(directory);
 
-    new CoverageRecorder(directory, { spec: 'api.yaml', output, operations }).record(getPets);
+    new CoverageRecorder(directory, { spec: 'api.yaml', specId: 'file:///api.yaml', output, operations }).record(getPets);
     finishCoverage(directory, (message) => logs.push(message));
 
     expect(logs).toEqual([formatReport({ spec: 'api.yaml', total: 2, covered: [getPets], uncovered: [postPets] })]);
@@ -84,11 +95,25 @@ describe('startCoverage and finishCoverage', () => {
     const directory = startCoverage();
     const output = join(scratch(), 'coverage.json');
 
-    new CoverageRecorder(directory, { spec: 'api.yaml', output, failOnUncovered: true, operations }).record(getPets);
+    new CoverageRecorder(directory, { spec: 'api.yaml', specId: 'file:///api.yaml', output, failOnUncovered: true, operations }).record(getPets);
 
     expect(() => finishCoverage(directory, () => {})).toThrow(
       'OpenAPI coverage: 1 documented responses were not tested (failOnUncovered)',
     );
+  });
+
+  it('writes each output file with the specs whose workers asked for it', () => {
+    const directory = startCoverage();
+    const outputs = scratch();
+    const a = join(outputs, 'a.json');
+    const b = join(outputs, 'b.json');
+
+    new CoverageRecorder(directory, { spec: 'a.yaml', specId: 'file:///a.yaml', output: a, operations: [getPets] });
+    new CoverageRecorder(directory, { spec: 'b.yaml', specId: 'file:///b.yaml', output: b, operations: [postPets] });
+    finishCoverage(directory, () => {});
+
+    expect(JSON.parse(readFileSync(a, 'utf8'))).toEqual({ specs: [{ spec: 'a.yaml', total: 1, covered: [], uncovered: [getPets] }] });
+    expect(JSON.parse(readFileSync(b, 'utf8'))).toEqual({ specs: [{ spec: 'b.yaml', total: 1, covered: [], uncovered: [postPets] }] });
   });
 
   it('does nothing when no worker turned coverage on', () => {

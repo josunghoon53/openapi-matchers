@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { coverageKey, listOperations } from '../../src/coverage/list-operations.js';
+import { coverageKey, listOperations, specIdentity } from '../../src/coverage/list-operations.js';
 import { loadSpec } from '../../src/spec/load-spec.js';
 import { fixture } from '../helpers.js';
 
@@ -25,5 +25,19 @@ describe('listOperations', () => {
   it('follows a path item $ref into another file', () => {
     const keys = listOperations(loadSpec(fixture('split/api.yaml'))).map(coverageKey);
     expect(keys).toEqual(['GET /pets 200', 'GET /owners 200']);
+  });
+});
+
+describe('specIdentity', () => {
+  it('is the file URL for a spec file', () => {
+    const spec = loadSpec(fixture('petstore-30.yaml'));
+    expect(specIdentity(spec)).toBe(spec.rootKey);
+  });
+
+  it('is the same for the same object spec and differs for different ones', () => {
+    const document = (title: string) => ({ openapi: '3.1.0', info: { title, version: '1' }, paths: {} });
+
+    expect(specIdentity(loadSpec(document('a')))).toBe(specIdentity(loadSpec(document('a'))));
+    expect(specIdentity(loadSpec(document('a')))).not.toBe(specIdentity(loadSpec(document('b'))));
   });
 });

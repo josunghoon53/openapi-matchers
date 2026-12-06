@@ -9,7 +9,10 @@ export const COVERAGE_DIR_ENV = 'OPENAPI_MATCHERS_COVERAGE_DIR';
 
 /** What one test worker writes: the documented responses and the ones its tests checked. */
 export interface CoverageFile {
+  /** Name shown in the report. */
   spec: string;
+  /** What the report groups by, from specIdentity. */
+  specId: string;
   output?: string;
   failOnUncovered?: boolean;
   operations: CoverageItem[];
