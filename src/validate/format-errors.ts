@@ -18,15 +18,20 @@ type Schema = Record<string, any>;
 export function formatAjvErrors(spec: Spec, errors: ErrorObject[], prefix = ''): FormattedError[] {
   const compositions = outermostCompositions(spec, errors);
   // Errors that a failed oneOf/anyOf's branches produce are reported with that composition, so they
-  // are left out below. Errors from keywords next to the composition are kept.
+  // are left out below. Errors from keywords next to the composition are kept. Each branch error
+  // leaves out one error only: a sibling can share a schema with a branch (allOf: [Base, oneOf: [Base & Cat, ...]])
+  // and then Ajv reports the same error twice, once for each.
   const branchErrors = compositions.flatMap(({ branchErrors: errorsOfComposition }) => errorsOfComposition);
   const result: FormattedError[] = [];
 
   for (const error of errors) {
+    const branchIndex = branchErrors.findIndex((branchError) => isSameError(branchError, error));
     if (compositions.some(({ error: composition }) => composition === error)) {
       result.push(...formatCompositionError(spec, error, prefix));
-    } else if (!branchErrors.some((branchError) => isSameError(branchError, error))) {
+    } else if (branchIndex === -1) {
       result.push(formatError(spec, error, prefix));
+    } else {
+      branchErrors.splice(branchIndex, 1);
     }
   }
 

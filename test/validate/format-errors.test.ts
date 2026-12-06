@@ -46,6 +46,12 @@ const spec = loadSpec({
         properties: { id: { type: 'integer' } },
         oneOf: [{ $ref: '#/components/schemas/Cat' }, { $ref: '#/components/schemas/Dog' }],
       },
+      SharedBasePet: {
+        allOf: [
+          { $ref: '#/components/schemas/Base' },
+          { oneOf: [{ allOf: [{ $ref: '#/components/schemas/Base' }, { $ref: '#/components/schemas/Cat' }] }, { $ref: '#/components/schemas/Dog' }] },
+        ],
+      },
       Total: { type: 'object', properties: { total: { type: 'integer' } } },
       Page: {
         allOf: [
@@ -186,6 +192,15 @@ describe('formatAjvErrors', () => {
         message:
           'is not allowed by the schema (additionalProperties: false in an allOf member also rejects the properties of the other members; use strict: true, or unevaluatedProperties: false in OpenAPI 3.1, instead)',
       },
+    ]);
+  });
+
+  it('keeps an error next to a oneOf when an unselected branch shares its schema', () => {
+    expect(errorsFor('SharedBasePet', { id: 'abc' })).toEqual([
+      { instancePath: '/id', message: 'must be integer, received "abc" (string)' },
+      { instancePath: '', message: 'does not match any oneOf schema; closest is Dog' },
+      { instancePath: '/kind', message: 'is required but missing' },
+      { instancePath: '/bark', message: 'is required but missing' },
     ]);
   });
 });
