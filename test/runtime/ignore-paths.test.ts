@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
-import { isIgnored, pathnameOf } from '../../src/runtime/ignore-paths.js';
+import { isIgnored, isIgnoredRequest, pathnameOf } from '../../src/runtime/ignore-paths.js';
+import type { OpenApiDocument } from '../../src/types.js';
 
 describe('isIgnored', () => {
   it('matches a string exactly', () => {
@@ -17,6 +18,24 @@ describe('isIgnored', () => {
     expect(isIgnored([pattern], '/internal/a')).toBe(true);
     expect(isIgnored([pattern], '/internal/b')).toBe(true);
     expect(isIgnored([pattern], '/pets')).toBe(false);
+  });
+});
+
+describe('isIgnoredRequest', () => {
+  const document: OpenApiDocument = { openapi: '3.1.0', servers: [{ url: 'https://api.example.com/v1' }], paths: {} };
+
+  it('matches a string with or without a trailing slash and the server base path', () => {
+    for (const url of ['/health', '/health/', '/health?x=1', '/v1/health', '/v1/health/', 'https://api.example.com/v1/health']) {
+      expect(isIgnoredRequest(['/health'], document, url), url).toBe(true);
+    }
+    expect(isIgnoredRequest(['/health/'], document, '/health')).toBe(true);
+    expect(isIgnoredRequest(['/health'], document, '/v2/health')).toBe(false);
+    expect(isIgnoredRequest(['/health'], document, '/health/db')).toBe(false);
+  });
+
+  it('tests a pattern against the path of the request as it is', () => {
+    expect(isIgnoredRequest([/^\/v1\/internal\//], document, 'https://api.example.com/v1/internal/a')).toBe(true);
+    expect(isIgnoredRequest([/^\/internal\//], document, '/v1/internal/a')).toBe(false);
   });
 });
 

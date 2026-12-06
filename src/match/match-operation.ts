@@ -24,10 +24,7 @@ export function matchOperation(
   const templates = Object.keys(paths);
   let best: { template: string; literals: number } | undefined;
 
-  for (const base of basePaths(document)) {
-    const path = stripBase(pathname, base);
-    if (path === undefined) continue;
-
+  for (const path of requestPaths(document, url)) {
     for (const template of templates) {
       const literals = matchTemplate(template, path);
       if (literals !== undefined && (best === undefined || literals > best.literals)) {
@@ -49,6 +46,17 @@ export function matchOperation(
   }
 
   return { kind: 'matched', pathTemplate: best.template, method: method.toUpperCase(), operation };
+}
+
+/**
+ * The paths a request URL can have in `paths`: its path without a trailing slash, with each server
+ * base path taken off (longest first), and as it is.
+ */
+export function requestPaths(document: OpenApiDocument, url: string): string[] {
+  const pathname = trimTrailingSlash(new URL(url, 'http://localhost').pathname);
+  const paths = basePaths(document).map((base) => stripBase(pathname, base));
+
+  return [...new Set(paths.filter((path): path is string => path !== undefined))];
 }
 
 /** Path prefixes from `servers`, longest first, plus "" so that unprefixed requests match too. */
@@ -102,7 +110,7 @@ function segmentPattern(segment: string): RegExp {
   return new RegExp(`^${parts.join('[^/]+')}$`);
 }
 
-function trimTrailingSlash(path: string): string {
+export function trimTrailingSlash(path: string): string {
   return path.length > 1 && path.endsWith('/') ? path.slice(0, -1) : path;
 }
 

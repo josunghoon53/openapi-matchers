@@ -67,6 +67,14 @@ describe('toSatisfyApiSpec (Vitest)', () => {
     expect(() => expect(response({ url: '/pets', body: {} })).toSatisfyApiSpec()).toThrow('must be array');
   });
 
+  it('skips a request path given as a string also with a trailing slash or the server base path', () => {
+    setupOpenApi({ spec: petstore, ignorePaths: ['/health'] });
+
+    expect(response({ url: '/health/', body: 'ok' })).toSatisfyApiSpec();
+    expect(response({ url: '/v1/health', body: 'ok' })).toSatisfyApiSpec();
+    expect(response({ url: 'https://api.example.com/v1/health', body: 'ok' })).toSatisfyApiSpec();
+  });
+
   it('skips a method the spec does not document when its path template is ignored', () => {
     setupOpenApi({ spec: petstore, ignorePaths: ['/pets/{petId}'] });
 
