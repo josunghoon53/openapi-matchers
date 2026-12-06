@@ -1,10 +1,11 @@
 import { matchOperation } from '../match/match-operation.js';
 import { normalizeResponse } from '../response/normalize-response.js';
 import type { ValidateOptions } from '../types.js';
+import { selectResponse } from '../validate/select-response.js';
 import { validateResponse } from '../validate/validate-response.js';
 import { validateSchema } from '../validate/validate-schema.js';
 import { describeResponse, formatErrorList } from './failure-message.js';
-import { isIgnored, isIgnoredRequest } from './ignore-paths.js';
+import { isIgnoredRequest, isIgnoredTemplate } from './ignore-paths.js';
 import { getState } from './state.js';
 
 export interface MatcherResult {
@@ -26,13 +27,18 @@ export function toSatisfyApiSpec(received: unknown, options: ValidateOptions = {
   const lookup = matchOperation(state.spec.document, response.method, response.url, state.spec.resolveRef);
   const pathTemplate = lookup.kind === 'path-not-found' ? undefined : lookup.pathTemplate;
 
-  const skip =
-    isIgnoredRequest(state.ignorePaths, state.spec.document, response.url) ||
-    (pathTemplate !== undefined && isIgnored(state.ignorePaths, pathTemplate));
+  if (pathTemplate !== undefined && isIgnoredTemplate(state.ignorePaths, state.spec.document, pathTemplate)) {
+    return ignored;
+  }
 
-  if (skip) {
-    // The coverage list was made from path templates, so drop the template this request belongs to.
-    if (pathTemplate) state.recorder?.ignore(pathTemplate);
+  if (isIgnoredRequest(state.ignorePaths, state.spec.document, response.url)) {
+    // Only this request was skipped, so only its documented response leaves the coverage list.
+    if (lookup.kind === 'matched') {
+      const selection = selectResponse(lookup.operation, response.status, state.spec.resolveRef);
+      if (selection.kind === 'found') {
+        state.recorder?.ignore({ path: lookup.pathTemplate, method: lookup.method, status: selection.statusKey });
+      }
+    }
     return ignored;
   }
 

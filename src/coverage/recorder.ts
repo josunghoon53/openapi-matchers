@@ -17,8 +17,8 @@ export interface CoverageFile {
   failOnUncovered?: boolean;
   operations: CoverageItem[];
   covered: CoverageItem[];
-  /** Path templates of responses that ignorePaths skipped by request path. The report leaves them out. */
-  ignored?: string[];
+  /** Responses that ignorePaths skipped by request path. The report leaves them out unless a test checked them. */
+  ignored?: CoverageItem[];
 }
 
 /**
@@ -28,7 +28,7 @@ export interface CoverageFile {
 export class CoverageRecorder {
   private readonly file: string;
   private readonly covered = new Map<string, CoverageItem>();
-  private readonly ignored = new Set<string>();
+  private readonly ignored = new Map<string, CoverageItem>();
 
   constructor(
     directory: string,
@@ -46,11 +46,12 @@ export class CoverageRecorder {
     this.write();
   }
 
-  /** Leaves every documented response of a path template out of the report. */
-  ignore(path: string): void {
-    if (this.ignored.has(path)) return;
+  /** Marks a response that a test skipped by its request path, so the report can leave it out. */
+  ignore(item: CoverageItem): void {
+    const key = coverageKey(item);
+    if (this.ignored.has(key)) return;
 
-    this.ignored.add(path);
+    this.ignored.set(key, item);
     this.write();
   }
 
@@ -58,7 +59,7 @@ export class CoverageRecorder {
     const file: CoverageFile = {
       ...this.base,
       covered: [...this.covered.values()],
-      ...(this.ignored.size > 0 ? { ignored: [...this.ignored] } : {}),
+      ...(this.ignored.size > 0 ? { ignored: [...this.ignored.values()] } : {}),
     };
     // Write a temporary file and rename it, so the teardown never reads a half-written file.
     const temporary = `${this.file}.tmp`;

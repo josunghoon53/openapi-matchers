@@ -79,14 +79,15 @@ function mergeBySpec(files: readonly CoverageFile[]): Map<string, CoverageReport
     const entry = bySpec.get(file.specId) ?? { spec: file.spec, operations: new Map(), covered: new Set(), ignored: new Set() };
     for (const item of file.operations) entry.operations.set(coverageKey(item), item);
     for (const item of file.covered) entry.covered.add(coverageKey(item));
-    for (const path of file.ignored ?? []) entry.ignored.add(path);
+    for (const item of file.ignored ?? []) entry.ignored.add(coverageKey(item));
     bySpec.set(file.specId, entry);
   }
 
   const reports = new Map<string, CoverageReport>();
 
   for (const [specId, { spec, operations, covered, ignored }] of bySpec) {
-    const items = [...operations.values()].filter((item) => !ignored.has(item.path));
+    // A response skipped by request path in one test still counts when another test checked it.
+    const items = [...operations.values()].filter((item) => covered.has(coverageKey(item)) || !ignored.has(coverageKey(item)));
     reports.set(specId, {
       spec,
       total: items.length,

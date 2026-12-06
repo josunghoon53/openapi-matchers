@@ -4,7 +4,7 @@ import { listOperations, specIdentity } from '../coverage/list-operations.js';
 import { COVERAGE_DIR_ENV, CoverageRecorder } from '../coverage/recorder.js';
 import { loadSpec } from '../spec/load-spec.js';
 import type { Spec } from '../types.js';
-import { isIgnored, type IgnorePath } from './ignore-paths.js';
+import { isIgnoredTemplate, type IgnorePath } from './ignore-paths.js';
 
 export interface OpenApiOptions {
   /** Path of the spec file (relative to the working directory) or the spec as an object. */
@@ -63,7 +63,7 @@ function createRecorder(
   }
 
   const settings = coverage === true ? {} : coverage;
-  const operations = listOperations(spec).filter((item) => !isIgnored(ignorePaths, item.path));
+  const operations = listOperations(spec).filter((item) => !isIgnoredTemplate(ignorePaths, spec.document, item.path));
 
   return new CoverageRecorder(directory, { spec: spec.name, specId: specIdentity(spec), ...settings, operations });
 }

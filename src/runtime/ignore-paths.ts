@@ -1,12 +1,24 @@
-import { requestPaths, trimTrailingSlash } from '../match/match-operation.js';
+import { basePaths, requestPaths, trimTrailingSlash } from '../match/match-operation.js';
 import type { OpenApiDocument } from '../types.js';
 
 /** An entry of the ignorePaths option: a path template or request path, or a pattern. */
 export type IgnorePath = string | RegExp;
 
-/** Whether a path template (such as "/pets/{petId}") is ignored. */
+/** Whether a path is one of the entries: a string equal to it or a pattern that matches it. */
 export function isIgnored(entries: readonly IgnorePath[], path: string): boolean {
   return entries.some((entry) => (typeof entry === 'string' ? entry === path : test(entry, path)));
+}
+
+/**
+ * Whether a path template (such as "/pets/{petId}") is ignored, as it is or with a server base
+ * path in front ("/v1/pets/{petId}"). Strings are compared without a trailing slash.
+ */
+export function isIgnoredTemplate(entries: readonly IgnorePath[], document: OpenApiDocument, template: string): boolean {
+  const forms = [...new Set(basePaths(document).map((base) => trimTrailingSlash(base + template)))];
+
+  return entries.some((entry) =>
+    typeof entry === 'string' ? forms.includes(trimTrailingSlash(entry)) : forms.some((form) => test(entry, form)),
+  );
 }
 
 /**

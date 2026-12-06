@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { isIgnored, isIgnoredRequest, pathnameOf } from '../../src/runtime/ignore-paths.js';
+import { isIgnored, isIgnoredRequest, isIgnoredTemplate, pathnameOf } from '../../src/runtime/ignore-paths.js';
 import type { OpenApiDocument } from '../../src/types.js';
 
 describe('isIgnored', () => {
@@ -36,6 +36,22 @@ describe('isIgnoredRequest', () => {
   it('tests a pattern against the path of the request as it is', () => {
     expect(isIgnoredRequest([/^\/v1\/internal\//], document, 'https://api.example.com/v1/internal/a')).toBe(true);
     expect(isIgnoredRequest([/^\/internal\//], document, '/v1/internal/a')).toBe(false);
+  });
+});
+
+describe('isIgnoredTemplate', () => {
+  const document: OpenApiDocument = { openapi: '3.1.0', servers: [{ url: 'https://api.example.com/v1' }], paths: {} };
+
+  it('matches a path template as it is or with the server base path in front', () => {
+    expect(isIgnoredTemplate(['/pets/{petId}'], document, '/pets/{petId}')).toBe(true);
+    expect(isIgnoredTemplate(['/v1/internal/'], document, '/internal')).toBe(true);
+    expect(isIgnoredTemplate([/^\/v1\/internal/], document, '/internal/jobs')).toBe(true);
+    expect(isIgnoredTemplate([/^\/internal/], document, '/internal/jobs')).toBe(true);
+  });
+
+  it('does not match a concrete request path against a template', () => {
+    expect(isIgnoredTemplate(['/pets/1'], document, '/pets/{petId}')).toBe(false);
+    expect(isIgnoredTemplate([/^\/pets\/\d+$/], document, '/pets/{petId}')).toBe(false);
   });
 });
 

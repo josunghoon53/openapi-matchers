@@ -145,21 +145,43 @@ describe('coverage (Vitest)', () => {
     expect(written.operations).toHaveLength(9);
   });
 
-  it('leaves a path template out of the report when a pattern ignores its request path', () => {
+  it('leaves out only the responses a test ignored by a concrete request path', () => {
     const directory = mkdtempSync(join(tmpdir(), 'om-matchers-test-'));
     process.env[COVERAGE_DIR_ENV] = directory;
-    setupOpenApi({ spec: petstore, coverage: true, ignorePaths: [/^\/pets\/\d+$/, /^\/v1\/pets\/mine/] });
+    setupOpenApi({ spec: petstore, coverage: true, ignorePaths: ['/pets/1'] });
 
+    expect(response({ url: '/pets/2' })).toSatisfyApiSpec();
     expect(response({ body: { bogus: 1 } })).toSatisfyApiSpec();
-    expect(response({ url: 'https://api.example.com/v1/pets/mine', body: 'garbage' })).toSatisfyApiSpec();
+    expect(response({ status: 404, body: { bogus: 1 } })).toSatisfyApiSpec();
 
-    const [file] = readdirSync(directory) as [string];
-    const [report] = buildReports([JSON.parse(readFileSync(join(directory, file), 'utf8'))]);
+    const [report] = buildReports([readWorkerFile(directory)]);
+    const keys = (items: Array<{ method: string; path: string; status: string }> = []) =>
+      items.map((item) => `${item.method} ${item.path} ${item.status}`);
+
+    expect(report?.total).toBe(9);
+    expect(keys(report?.covered)).toEqual(['GET /pets/{petId} 200']);
+    expect(keys(report?.uncovered)).not.toContain('GET /pets/{petId} 404');
+    expect(keys(report?.uncovered)).toContain('GET /pets/{petId} default');
+    expect(keys(report?.uncovered)).toContain('DELETE /pets/{petId} 204');
+  });
+
+  it('leaves a path template out even when no test calls it, if an entry matches it with the server base path', () => {
+    const directory = mkdtempSync(join(tmpdir(), 'om-matchers-test-'));
+    process.env[COVERAGE_DIR_ENV] = directory;
+    setupOpenApi({ spec: petstore, coverage: true, ignorePaths: [/^\/v1\/pets\/mine/, '/v1/pets/{petId}/photo/'] });
+
+    expect(response()).toSatisfyApiSpec();
+
+    const [report] = buildReports([readWorkerFile(directory)]);
     const paths = new Set(report?.uncovered.map((item) => item.path));
 
-    expect(report?.covered).toEqual([]);
-    expect(paths.has('/pets/{petId}')).toBe(false);
+    expect(report?.total).toBe(8);
     expect(paths.has('/pets/mine')).toBe(false);
-    expect(paths.has('/pets')).toBe(true);
+    expect(paths.has('/pets/{petId}/photo')).toBe(false);
   });
 });
+
+function readWorkerFile(directory: string) {
+  const [file] = readdirSync(directory) as [string];
+  return JSON.parse(readFileSync(join(directory, file), 'utf8'));
+}

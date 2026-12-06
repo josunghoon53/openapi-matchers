@@ -60,7 +60,7 @@ export function requestPaths(document: OpenApiDocument, url: string): string[] {
 }
 
 /** Path prefixes from `servers`, longest first, plus "" so that unprefixed requests match too. */
-function basePaths(document: OpenApiDocument): string[] {
+export function basePaths(document: OpenApiDocument): string[] {
   const bases = (document.servers ?? []).map((server) => {
     const url = server.url.replace(/\{([^}]+)\}/g, (_, name: string) => server.variables?.[name]?.default ?? '');
 

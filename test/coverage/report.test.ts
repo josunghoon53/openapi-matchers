@@ -44,15 +44,16 @@ describe('buildReports', () => {
     expect(reports).toEqual([{ spec: 'api.yaml', total: 2, covered: [getPets], uncovered: [postPets] }]);
   });
 
-  it('drops every documented response of a path template that a worker ignored', () => {
+  it('drops a response that a worker ignored, unless another worker checked it', () => {
     const getPet = { path: '/pets/{petId}', method: 'GET', status: '200' };
     const deletePet = { path: '/pets/{petId}', method: 'DELETE', status: '204' };
+    const all = [...operations, getPet, deletePet];
     const reports = buildReports([
-      { spec: 'api.yaml', specId: 'file:///api.yaml', operations: [...operations, getPet, deletePet], covered: [getPets] },
-      { spec: 'api.yaml', specId: 'file:///api.yaml', operations: [...operations, getPet, deletePet], covered: [], ignored: ['/pets/{petId}'] },
+      { spec: 'api.yaml', specId: 'file:///api.yaml', operations: all, covered: [getPets], ignored: [postPets] },
+      { spec: 'api.yaml', specId: 'file:///api.yaml', operations: all, covered: [], ignored: [getPets, getPet] },
     ]);
 
-    expect(reports).toEqual([{ spec: 'api.yaml', total: 2, covered: [getPets], uncovered: [postPets] }]);
+    expect(reports).toEqual([{ spec: 'api.yaml', total: 2, covered: [getPets], uncovered: [deletePet] }]);
   });
   it('keeps specs apart that have the same file name', () => {
     const reports = buildReports([
