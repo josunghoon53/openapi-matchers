@@ -30,6 +30,8 @@ npm install --save-dev openapi-matchers
 
 Requires Node.js 22.12 or later, and Vitest 5 or Jest 29 or later.
 
+The types work with TypeScript 5 or later, with `moduleResolution` set to `node10`, `node16`, `nodenext` or `bundler`.
+
 ## Vitest
 
 ```ts
@@ -64,6 +66,12 @@ setupOpenApi({ spec: './openapi.yaml' });
 module.exports = {
   setupFilesAfterEnv: ['./test/openapi.setup.js'],
 };
+```
+
+With TypeScript, the matcher types come from importing `openapi-matchers/jest` in a file your tsconfig includes. If your setup file is `.js`, use a `.ts` setup file, or add this line once to any included `.ts` file:
+
+```ts
+import 'openapi-matchers/jest';
 ```
 
 With `injectGlobals: false`, pass the `expect` you import from `@jest/globals`:
