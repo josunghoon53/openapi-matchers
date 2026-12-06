@@ -29,6 +29,15 @@ describe('selectResponse', () => {
     const result = selectResponse({ responses: { '404': { $ref: 'spec#/components/responses/NotFound' } } }, 404, () => shared);
     expect(result).toEqual({ kind: 'found', statusKey: '404', definition: shared });
   });
+
+  it('follows a chain of $refs and stops on a cycle', () => {
+    const shared = { description: 'shared', content: {} };
+    const refs: Record<string, unknown> = { a: { $ref: 'b' }, b: shared, loop: { $ref: 'loop' } };
+    const resolve = (ref: string) => refs[ref];
+
+    expect(selectResponse({ responses: { '200': { $ref: 'a' } } }, 200, resolve)).toEqual({ kind: 'found', statusKey: '200', definition: shared });
+    expect(selectResponse({ responses: { '200': { $ref: 'loop' } } }, 200, resolve)).toEqual({ kind: 'found', statusKey: '200', definition: {} });
+  });
 });
 
 describe('selectContent', () => {

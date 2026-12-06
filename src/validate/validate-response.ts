@@ -1,6 +1,7 @@
 import { matchOperation } from '../match/match-operation.js';
 import { isJsonMediaType } from '../media-type.js';
 import { normalizeResponse } from '../response/normalize-response.js';
+import { deref } from '../spec/deref.js';
 import { toDisplayPath, toPointer } from '../spec/pointer.js';
 import type { OperationMatch, Spec, ValidateOptions, ValidationError, ValidationResult } from '../types.js';
 import { findUndocumentedProperties } from './find-undocumented.js';
@@ -101,9 +102,7 @@ function shouldValidateBody(spec: Spec, mediaType: string, schema: unknown, body
   if (isJsonMediaType(mediaType)) return true;
   if (typeof body !== 'string') return false;
 
-  const resolved = (typeof (schema as { $ref?: unknown })?.$ref === 'string'
-    ? spec.resolveRef((schema as { $ref: string }).$ref)
-    : schema) as { type?: unknown; format?: unknown } | undefined;
+  const resolved = deref(schema, spec.resolveRef) as { type?: unknown; format?: unknown } | undefined;
 
   return resolved?.type === 'string' && resolved.format !== 'binary';
 }

@@ -118,4 +118,13 @@ describe('validateResponse', () => {
       'must match format "uuid", received "not-a-uuid" (string)',
     );
   });
+  it('follows a response $ref that points to another $ref, across files', () => {
+    const split = loadSpec(fixture('split/api.yaml'));
+
+    expect(validateResponse(split, response({ url: '/owners', body: { id: 1 } })).ok).toBe(true);
+    expect(validateResponse(split, response({ url: '/owners', body: {} })).errors).toMatchObject([
+      { kind: 'body', instancePath: '$.id', message: 'is required but missing' },
+    ]);
+    expect(validateResponse(split, response({ url: '/owners', body: 'str' })).ok).toBe(false);
+  });
 });

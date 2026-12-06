@@ -1,4 +1,5 @@
 import { mediaTypeOf } from '../media-type.js';
+import { deref } from '../spec/deref.js';
 import type { JsonObject } from '../types.js';
 
 export type ResponseSelection =
@@ -23,10 +24,7 @@ export function selectResponse(
     return { kind: 'status-not-documented', documented: keys };
   }
 
-  let definition = responses[statusKey];
-  if (typeof definition?.$ref === 'string') {
-    definition = resolveRef(definition.$ref);
-  }
+  const definition = deref(responses[statusKey], resolveRef) as JsonObject | undefined;
 
   return { kind: 'found', statusKey, definition: definition ?? {} };
 }

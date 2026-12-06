@@ -1,0 +1,7 @@
+OwnerOk:
+  description: One owner
+  content:
+    application/json:
+      schema:
+        type: object
+        required: [id]
