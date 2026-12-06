@@ -1,0 +1,144 @@
+import type { JsonObject, OpenApiDocument } from '../types.js';
+
+const HTTP_METHODS = ['get', 'put', 'post', 'delete', 'options', 'head', 'patch', 'trace'];
+
+export type OperationLookup =
+  | { kind: 'matched'; pathTemplate: string; method: string; operation: JsonObject }
+  | { kind: 'path-not-found'; pathname: string; suggestion?: string }
+  | { kind: 'method-not-allowed'; pathTemplate: string; allowed: string[] };
+
+/**
+ * Finds the operation for a request. When several path templates match, the one with the most
+ * literal segments wins (`/pets/mine` over `/pets/{id}`); on a tie, the first one in the spec.
+ */
+export function matchOperation(document: OpenApiDocument, method: string, url: string): OperationLookup {
+  const pathname = trimTrailingSlash(new URL(url, 'http://localhost').pathname);
+  const paths = document.paths ?? {};
+  const templates = Object.keys(paths);
+  let best: { template: string; literals: number } | undefined;
+
+  for (const base of basePaths(document)) {
+    const path = stripBase(pathname, base);
+    if (path === undefined) continue;
+
+    for (const template of templates) {
+      const literals = matchTemplate(template, path);
+      if (literals !== undefined && (best === undefined || literals > best.literals)) {
+        best = { template, literals };
+      }
+    }
+  }
+
+  if (best === undefined) {
+    return { kind: 'path-not-found', pathname, suggestion: closestTemplate(pathname, templates) };
+  }
+
+  const pathItem = paths[best.template] ?? {};
+  const operation = pathItem[method.toLowerCase()];
+
+  if (operation === undefined || operation === null || typeof operation !== 'object') {
+    const allowed = HTTP_METHODS.filter((name) => pathItem[name]).map((name) => name.toUpperCase());
+    return { kind: 'method-not-allowed', pathTemplate: best.template, allowed };
+  }
+
+  return { kind: 'matched', pathTemplate: best.template, method: method.toUpperCase(), operation };
+}
+
+/** Path prefixes from `servers`, longest first, plus "" so that unprefixed requests match too. */
+function basePaths(document: OpenApiDocument): string[] {
+  const bases = (document.servers ?? []).map((server) => {
+    const url = server.url.replace(/\{([^}]+)\}/g, (_, name: string) => server.variables?.[name]?.default ?? '');
+
+    try {
+      return trimTrailingSlash(new URL(url, 'http://localhost').pathname);
+    } catch {
+      return '';
+    }
+  });
+
+  return [...new Set([...bases.map((base) => (base === '/' ? '' : base)), ''])].sort((a, b) => b.length - a.length);
+}
+
+function stripBase(pathname: string, base: string): string | undefined {
+  if (base === '') return pathname;
+  if (pathname === base) return '/';
+  return pathname.startsWith(`${base}/`) ? pathname.slice(base.length) : undefined;
+}
+
+/** Returns how many literal segments matched, or undefined when the path does not fit the template. */
+function matchTemplate(template: string, path: string): number | undefined {
+  const templateSegments = trimTrailingSlash(template).split('/');
+  const pathSegments = path.split('/');
+
+  if (templateSegments.length !== pathSegments.length) {
+    return undefined;
+  }
+
+  let literals = 0;
+
+  for (const [index, segment] of templateSegments.entries()) {
+    const actual = pathSegments[index]!;
+
+    if (!segment.includes('{')) {
+      if (segment !== actual) return undefined;
+      literals += 1;
+    } else if (!segmentPattern(segment).test(actual)) {
+      return undefined;
+    }
+  }
+
+  return literals;
+}
+
+function segmentPattern(segment: string): RegExp {
+  const parts = segment.split(/\{[^}]+\}/).map((part) => part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
+  return new RegExp(`^${parts.join('[^/]+')}$`);
+}
+
+function trimTrailingSlash(path: string): string {
+  return path.length > 1 && path.endsWith('/') ? path.slice(0, -1) : path;
+}
+
+function closestTemplate(pathname: string, templates: string[]): string | undefined {
+  let closest: string | undefined;
+  let closestDistance = Number.POSITIVE_INFINITY;
+
+  for (const template of templates) {
+    const distance = levenshtein(pathname, fillParameters(template, pathname));
+    if (distance < closestDistance) {
+      closest = template;
+      closestDistance = distance;
+    }
+  }
+
+  return closest;
+}
+
+/** Puts the request's own segments into a template's parameters, so only real differences count. */
+function fillParameters(template: string, pathname: string): string {
+  const templateSegments = template.split('/');
+  const pathSegments = pathname.split('/');
+
+  if (templateSegments.length !== pathSegments.length) {
+    return template;
+  }
+
+  return templateSegments
+    .map((segment, index) => (segment.includes('{') ? pathSegments[index]! : segment))
+    .join('/');
+}
+
+function levenshtein(a: string, b: string): number {
+  let previous = Array.from({ length: b.length + 1 }, (_, index) => index);
+
+  for (let i = 1; i <= a.length; i += 1) {
+    const current = [i];
+    for (let j = 1; j <= b.length; j += 1) {
+      const cost = a[i - 1] === b[j - 1] ? 0 : 1;
+      current[j] = Math.min(previous[j]! + 1, current[j - 1]! + 1, previous[j - 1]! + cost);
+    }
+    previous = current;
+  }
+
+  return previous[b.length]!;
+}
