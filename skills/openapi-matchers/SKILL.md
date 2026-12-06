@@ -1,0 +1,84 @@
+---
+name: openapi-matchers
+description: Use when adding tests that check API responses against an OpenAPI spec with openapi-matchers (toSatisfyApiSpec, toSatisfySchemaInApiSpec), when one of those tests fails, or when asked which documented responses have no test.
+---
+
+# openapi-matchers
+
+`expect(response).toSatisfyApiSpec()` checks a response against the OpenAPI 3.0 or 3.1 spec: the
+path and method must be documented, the status code too, and the body must match its schema.
+
+## Set up
+
+1. Find the spec the API is served from. If there are several files and nothing says which one is
+   the source of truth, ask rather than picking by name; a `legacy/` or generated copy may disagree
+   with it. (Once tests run, a failure names the file that was loaded; see below.)
+2. Install: `npm install --save-dev openapi-matchers` (Node.js 22.12+, Vitest 5+ or Jest 29+).
+3. Add a setup file and register it:
+
+   ```ts
+   // test/openapi.setup.ts (Vitest: setupFiles; Jest: setupFilesAfterEnv)
+   import { setupOpenApi } from 'openapi-matchers/vitest'; // or 'openapi-matchers/jest'
+
+   setupOpenApi({ spec: './openapi.yaml' }); // relative to the working directory
+   ```
+
+   With NestJS, pass the document `SwaggerModule.createDocument` builds: `setupOpenApi({ spec: document })`.
+
+## Write a check
+
+```ts
+const response = await request(app).get('/pets/1'); // supertest or axios: pass as is
+expect(response).toSatisfyApiSpec();
+
+expect(await fromFetch(await fetch(url))).toSatisfyApiSpec();                           // fetch
+expect(await fromPlaywright(await api.get('/pets'), { method: 'GET' })).toSatisfyApiSpec(); // Playwright
+expect(value).toSatisfySchemaInApiSpec('Pet');                                          // components.schemas
+```
+
+Check error responses too (404, 422): they are documented responses like any other.
+Use `.not.toSatisfyApiSpec()` only to prove that a known-bad response is caught.
+
+## Read a failure
+
+```
+expected GET /pets/7 → 200 to satisfy the API spec
+
+  $.id   must be integer, received "7" (string)
+         at api/openapi.yaml#/components/schemas/Pet/properties/id
+
+  spec: api/openapi.yaml#/paths/~1pets~1{petId}/get/responses/200/content/application~1json
+```
+
+- `$.id` is the place in the response body.
+- `at` is the schema that rejected the value. Open that file at that pointer (`~1` is `/`).
+- `spec:` is where the response is documented. The file path is relative to the directory the test
+  runner was started in (usually the project root) and is the file `setupOpenApi` loaded; other
+  copies of the spec were not used, so there is no need to ask which one counts.
+
+Then decide which side is wrong, and say which in your answer:
+
+- **The code is wrong** when the spec states the contract clients rely on. This is the usual case:
+  trace the value back to where the handler builds it (a wrong field, a string path parameter
+  returned as an id, a missing `await`).
+- **The spec is wrong** only when the user confirms the behaviour is intended, or the spec is
+  generated from the code and out of date. Then regenerate or edit the spec, not the test.
+- Never make a test pass by loosening the check: no `.not`, no `ignorePaths`, no `strict: false`
+  added only to hide a mismatch.
+
+Other first lines:
+
+- `… is not in the spec. Did you mean …?`: the request path or method is not documented. Fix the URL
+  in the test, or document the endpoint.
+- `… is not documented for … Documented status codes: …`: the handler returned a status the spec does
+  not list. Usually the handler is wrong (an unexpected 500 hides a real error); otherwise document it.
+- `is not documented in the schema (strict)`: `strict: true` found a property the schema leaves out.
+
+## Find untested responses
+
+Enable `coverage: true` and the global setup (`openapi-matchers/vitest/global`, or
+`openapi-matchers/jest/global-setup` and `global-teardown`). After a full run, `openapi-coverage.json`
+lists the documented responses no test checked under `uncovered`; each is a test to write. Watch mode reports only
+the files that ran, so read the report from a full run.
+
+More: the package README (`node_modules/openapi-matchers/README.md`).

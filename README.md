@@ -328,6 +328,16 @@ Each has a regression test.
 | [#299](https://github.com/openapi-library/OpenAPIValidators/issues/299) | Responses documented without a body |
 | [#301](https://github.com/openapi-library/OpenAPIValidators/issues/301) | Of two paths that differ only in parameter names, the one that documents the request's method wins |
 
+## For coding agents
+
+The package ships an agent skill and an `llms.txt`:
+
+- [`skills/openapi-matchers/SKILL.md`](skills/openapi-matchers/SKILL.md): how to set up checks, read a
+  failure and decide whether the code or the spec is wrong, and turn the coverage report into tests.
+  For Claude Code, copy it into your project:
+  `mkdir -p .claude/skills && cp -r node_modules/openapi-matchers/skills/openapi-matchers .claude/skills/`
+- [`llms.txt`](llms.txt): a short summary with links, for tools that read it.
+
 ## License
 
 MIT
