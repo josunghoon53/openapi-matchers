@@ -95,6 +95,17 @@ describe('toSatisfyApiSpec (Vitest)', () => {
     }
   });
 
+  it('with several servers, a template entry with a base path skips only requests through that base path', () => {
+    const arrayResponse = { '200': { description: 'ok', content: { 'application/json': { schema: { type: 'array' } } } } };
+    setupOpenApi({
+      spec: { ...twoServers, paths: { '/pets/{id}': { get: { responses: arrayResponse } } } },
+      ignorePaths: ['/v2/pets/{id}'],
+    });
+
+    expect(response({ url: '/v2/pets/1', body: 'not an array' })).toSatisfyApiSpec();
+    expect(() => expect(response({ url: '/v1/pets/1', body: 'not an array' })).toSatisfyApiSpec()).toThrow('must be array');
+  });
+
   it('skips a method the spec does not document when its path template is ignored', () => {
     setupOpenApi({ spec: petstore, ignorePaths: ['/pets/{petId}'] });
 
