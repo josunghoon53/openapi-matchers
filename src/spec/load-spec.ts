@@ -43,7 +43,16 @@ export function loadSpec(source: string | object): Spec {
   const version = detectVersion(document, name);
   checkTopLevel(document, name);
 
-  const ajv = new Ajv2020({ strict: false, allErrors: true, validateSchema: false, verbose: true, logger: quietFormatsLogger });
+  const ajv = new Ajv2020({
+    strict: false,
+    allErrors: true,
+    validateSchema: false,
+    verbose: true,
+    logger: quietFormatsLogger,
+    // OpenAPI 3.0 names the ECMA-262 5.1 pattern dialect, which has no "u" flag and allows escapes
+    // such as "\:" that the flag rejects. 3.1 schemas are JSON Schema, checked as Ajv does by default.
+    unicodeRegExp: version !== '3.0',
+  });
   addFormats(ajv);
 
   const context: LoadContext = {

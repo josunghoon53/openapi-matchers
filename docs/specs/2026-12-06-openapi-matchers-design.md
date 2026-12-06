@@ -92,6 +92,7 @@ ESM과 CJS를 모두 내보낸다(원본 #265). 빌드는 tsdown이 하고, 진�
   `unevaluatedProperties: false`를 넣는 방식은 쓰지 않는다. 공유 컴포넌트에 넣으면 그 컴포넌트를 `allOf`로 확장한 모든 스키마가 확장 필드를 거부하기 때문이다.
   `additionalProperties`나 `patternProperties`가 있거나 `properties`가 없는 객체는 자유 형식으로 보고 검사하지 않는다.
 - 검증 엔진은 Ajv(2020-12 모드)와 `ajv-formats`를 쓴다. 컴파일한 검증 함수는 스키마별로 캐시한다.
+- `pattern`과 `patternProperties`는 3.0에서 u 플래그 없이 컴파일한다. 3.0이 따르는 ECMA-262 5.1 정규식은 `\:` 같은 이스케이프를 허용하지만 u 플래그는 거부한다(DigitalOcean 스펙). 3.1은 Ajv 기본값(u 플래그)을 따른다.
 
 ### ③ 경로 매처
 - 요청 URL에서 `servers`의 base path를 뗀다. 상대 경로 서버(#247)도 처리한다.
