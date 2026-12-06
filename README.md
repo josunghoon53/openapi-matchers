@@ -207,6 +207,13 @@ An entry can be a string or a regular expression.
 - Strings ignore a trailing slash and the server base path: when a server URL ends in `/v1`,
   `'/health'` also skips `/v1/health/`.
 
+### OpenAPI 3.0 keywords in a 3.1 document
+
+OpenAPI 3.1 dropped `nullable` and the boolean form of `exclusiveMinimum` and `exclusiveMaximum`,
+but specs converted from 3.0 often keep them. openapi-matchers reads them as 3.0 does in every
+document, so `nullable: true` still lets `null` through. A strict 3.1 validator ignores `nullable`
+and would reject `null` there.
+
 ## Coverage
 
 Coverage needs a global setup, because test files run in several workers.
