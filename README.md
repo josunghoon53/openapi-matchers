@@ -1,5 +1,9 @@
 # openapi-matchers
 
+[![npm](https://img.shields.io/npm/v/openapi-matchers)](https://www.npmjs.com/package/openapi-matchers)
+[![CI](https://github.com/josunghoon53/openapi-matchers/actions/workflows/ci.yml/badge.svg)](https://github.com/josunghoon53/openapi-matchers/actions/workflows/ci.yml)
+[![license](https://img.shields.io/npm/l/openapi-matchers)](LICENSE)
+
 Vitest and Jest matchers that check HTTP responses against an OpenAPI 3.0 or 3.1 document.
 
 ```ts
@@ -20,7 +24,14 @@ expected GET /pets/2 → 200 to satisfy the API spec
 ```
 
 It is a successor to [jest-openapi](https://github.com/openapi-library/OpenAPIValidators), which is
-no longer maintained. The matcher names and arguments are the same, so most test files keep working.
+no longer maintained. The matcher names and arguments are the same, so most test files keep working:
+with Jest, usually only [the import changes](#coming-from-jest-openapi). On top of that:
+
+- **Vitest** as well as Jest.
+- **OpenAPI 3.1**, and `$ref`s to other files.
+- **Failure messages that point at the field**, and at the closest branch of a `oneOf`.
+- **[Coverage](#coverage)**: the documented responses that no test checked.
+- **[13 open jest-openapi issues fixed](#jest-openapi-issues-this-fixes)**, each with a regression test.
 
 ## Install
 
