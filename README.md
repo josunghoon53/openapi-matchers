@@ -131,7 +131,9 @@ keys (it fails because it has no `paths`).
   expect(await fromPlaywright(await request.get('/pets'), { method: 'GET' })).toSatisfyApiSpec();
   ```
 
-- any object with `{ method, url, status, headers, body }`
+- any object with `{ method, url, status, headers, body }`. Header names may be in any case. A `body`
+  of `''` or an empty Buffer counts as no body, as it does for supertest and axios, so it fails
+  against a response that documents a body.
 
 ## Options
 
