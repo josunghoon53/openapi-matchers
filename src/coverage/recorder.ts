@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { writeFileSync } from 'node:fs';
+import { renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { coverageKey, type CoverageItem } from './list-operations.js';
@@ -60,6 +60,9 @@ export class CoverageRecorder {
       covered: [...this.covered.values()],
       ...(this.ignored.size > 0 ? { ignored: [...this.ignored] } : {}),
     };
-    writeFileSync(this.file, JSON.stringify(file));
+    // Write a temporary file and rename it, so the teardown never reads a half-written file.
+    const temporary = `${this.file}.tmp`;
+    writeFileSync(temporary, JSON.stringify(file));
+    renameSync(temporary, this.file);
   }
 }

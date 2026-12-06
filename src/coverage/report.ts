@@ -24,9 +24,7 @@ export function startCoverage(): string {
  * directory. Throws when failOnUncovered is set and a documented response was not tested.
  */
 export function finishCoverage(directory: string, log: (message: string) => void = console.log): void {
-  const files = readdirSync(directory)
-    .filter((name) => name.endsWith('.json'))
-    .map((name) => JSON.parse(readFileSync(join(directory, name), 'utf8')) as CoverageFile);
+  const files = readCoverageFiles(directory, log);
 
   rmSync(directory, { recursive: true, force: true });
   if (files.length === 0) return;
@@ -43,6 +41,21 @@ export function finishCoverage(directory: string, log: (message: string) => void
   if (missing > 0 && files.some((file) => file.failOnUncovered)) {
     throw new Error(`OpenAPI coverage: ${missing} documented responses were not tested (failOnUncovered)`);
   }
+}
+
+/** Reads the worker files. One that cannot be parsed is reported and skipped. */
+function readCoverageFiles(directory: string, log: (message: string) => void): CoverageFile[] {
+  const files: CoverageFile[] = [];
+
+  for (const name of readdirSync(directory).filter((entry) => entry.endsWith('.json'))) {
+    try {
+      files.push(JSON.parse(readFileSync(join(directory, name), 'utf8')) as CoverageFile);
+    } catch (error) {
+      log(`OpenAPI coverage: skipped the worker file ${name}, it could not be read (${(error as Error).message})`);
+    }
+  }
+
+  return files;
 }
 
 /** Groups worker files by spec and works out which documented responses no test checked. */

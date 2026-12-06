@@ -1,4 +1,4 @@
-import { existsSync, mkdtempSync, readdirSync, readFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -27,6 +27,8 @@ describe('CoverageRecorder', () => {
 
     recorder.record(getPets);
     recorder.record(getPets);
+
+    expect(readdirSync(directory)).toEqual([file]);
 
     expect(JSON.parse(readFileSync(join(directory, file), 'utf8'))).toEqual({ spec: 'api.yaml', specId: 'file:///api.yaml', operations, covered: [getPets] });
   });
@@ -114,6 +116,21 @@ describe('startCoverage and finishCoverage', () => {
 
     expect(JSON.parse(readFileSync(a, 'utf8'))).toEqual({ specs: [{ spec: 'a.yaml', total: 1, covered: [], uncovered: [getPets] }] });
     expect(JSON.parse(readFileSync(b, 'utf8'))).toEqual({ specs: [{ spec: 'b.yaml', total: 1, covered: [], uncovered: [postPets] }] });
+  });
+
+  it('skips a worker file that is not valid JSON, names it and still reports the others', () => {
+    const directory = startCoverage();
+    const output = join(scratch(), 'coverage.json');
+    const logs: string[] = [];
+
+    writeFileSync(join(directory, 'broken.json'), '{"spec":"api.yaml","operations":[{"pa');
+    new CoverageRecorder(directory, { spec: 'api.yaml', specId: 'file:///api.yaml', output, operations }).record(getPets);
+    finishCoverage(directory, (message) => logs.push(message));
+
+    expect(logs[0]).toContain('broken.json');
+    expect(logs[1]).toBe(formatReport({ spec: 'api.yaml', total: 2, covered: [getPets], uncovered: [postPets] }));
+    expect(JSON.parse(readFileSync(output, 'utf8')).specs).toHaveLength(1);
+    expect(existsSync(directory)).toBe(false);
   });
 
   it('does nothing when no worker turned coverage on', () => {
