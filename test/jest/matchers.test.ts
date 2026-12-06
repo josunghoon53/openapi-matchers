@@ -47,6 +47,14 @@ describe('openapi-matchers/jest', () => {
     );
   });
 
+  it('registers on the expect it is given, for injectGlobals: false', () => {
+    vi.stubGlobal('expect', undefined);
+    setupOpenApi({ spec: petstore, expect: jestExpect });
+
+    jestExpect(response()).toSatisfyApiSpec();
+    expect(() => jestExpect(response({ body: { id: 1 } })).toSatisfyApiSpec()).toThrow('$.name  is required but missing');
+  });
+
   it('says so when there is no Jest expect', () => {
     vi.stubGlobal('expect', undefined);
 

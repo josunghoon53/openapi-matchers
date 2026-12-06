@@ -5,17 +5,27 @@ import type { ValidateOptions } from '../types.js';
 
 export type { OpenApiOptions };
 
-interface JestExpect {
+export interface JestExpect {
   extend(matchers: Record<string, (...args: never[]) => unknown>): void;
 }
 
+export interface JestOpenApiOptions extends OpenApiOptions {
+  /**
+   * The expect to register the matchers on. Defaults to the global expect of Jest. With
+   * `injectGlobals: false`, pass the expect from '@jest/globals'.
+   */
+  expect?: JestExpect;
+}
+
 /** Loads the spec and registers toSatisfyApiSpec and toSatisfySchemaInApiSpec. Call it in a setup file. */
-export function setupOpenApi(options: OpenApiOptions): void {
+export function setupOpenApi(options: JestOpenApiOptions): void {
+  const { expect, ...openApiOptions } = options;
+
   configure(
-    options,
+    openApiOptions,
     "globalSetup: 'openapi-matchers/jest/global-setup' and globalTeardown: 'openapi-matchers/jest/global-teardown' to the Jest config",
   );
-  jestExpect().extend({ toSatisfyApiSpec, toSatisfySchemaInApiSpec });
+  (expect ?? globalJestExpect()).extend({ toSatisfyApiSpec, toSatisfySchemaInApiSpec });
 }
 
 /** The jest-openapi way: jestOpenAPI(path.resolve('openapi.yaml')) or jestOpenAPI(specObject). */
@@ -23,11 +33,14 @@ export default function jestOpenAPI(spec: string | object): void {
   setupOpenApi({ spec });
 }
 
-function jestExpect(): JestExpect {
+function globalJestExpect(): JestExpect {
   const candidate = (globalThis as { expect?: Partial<JestExpect> }).expect;
 
   if (typeof candidate?.extend !== 'function') {
-    throw new Error('openapi-matchers/jest needs the global expect of Jest. Call it from a test file or a setupFilesAfterEnv file.');
+    throw new Error(
+      'openapi-matchers/jest needs the global expect of Jest. Call it from a test file or a setupFilesAfterEnv file, ' +
+        "or with injectGlobals: false pass it: setupOpenApi({ spec, expect }) with expect from '@jest/globals'.",
+    );
   }
   return candidate as JestExpect;
 }
