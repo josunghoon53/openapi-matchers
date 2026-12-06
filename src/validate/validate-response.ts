@@ -115,7 +115,10 @@ function shouldValidateBody(spec: Spec, mediaType: string, schema: unknown, body
 
   const resolved = deref(schema, spec.resolveRef) as { type?: unknown; format?: unknown } | undefined;
 
-  return resolved?.type === 'string' && resolved.format !== 'binary';
+  // A 3.0 `nullable: true` string becomes type ['string', 'null'] after conversion.
+  const isString = resolved?.type === 'string' || (Array.isArray(resolved?.type) && resolved.type.includes('string'));
+
+  return isString && resolved?.format !== 'binary';
 }
 
 /** Names a broken `$ref` the way spec pointers are shown: relative to the spec's file name. */

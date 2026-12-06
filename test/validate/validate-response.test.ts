@@ -137,6 +137,15 @@ describe('validateResponse', () => {
     expect(validateResponse(spec, response({ url: '/pets/1/name', headers, body: 'Rexxxxx' })).ok).toBe(false);
   });
 
+  it('checks a text body against a nullable 3.0 string schema', () => {
+    const nullable = loadSpec({ openapi: '3.0.3', paths: { '/x': { get: { responses: { '200': { description: 'ok', content: {
+      'text/plain': { schema: { type: 'string', nullable: true, enum: ['a', 'b'] } },
+    } } } } } } });
+    const text = response({ url: '/x', headers: { 'content-type': 'text/plain' } });
+
+    expect(validateResponse(nullable, { ...text, body: 'a' }).ok).toBe(true);
+    expect(validateResponse(nullable, { ...text, body: 'zzz' }).ok).toBe(false);
+  });
   it('checks string formats in OpenAPI 3.1 (issue #277)', () => {
     const spec31 = loadSpec(fixture('minimal-31.yaml'));
     const ok = response({ url: '/items/1', body: { id: '3f2504e0-4f89-11d3-9a0c-0305e82c3301', note: null } });
