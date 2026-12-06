@@ -33,7 +33,8 @@ function runWatch(env: Record<string, string> = {}) {
 const getPets = { path: '/pets', method: 'GET', status: '200' };
 const getPet = { path: '/pets/{petId}', method: 'GET', status: '200' };
 
-describe('coverage in Vitest watch mode', () => {
+// Each test starts Vitest in watch mode several times; on Windows that alone takes about 5 seconds.
+describe('coverage in Vitest watch mode', { timeout: 30_000 }, () => {
   it('reports each run on its own, and writes the JSON report for it', () => {
     const run = runWatch();
 
