@@ -16,7 +16,7 @@ const isObject = (value: unknown): value is Unknown => value !== null && typeof 
 export function normalizeResponse(response: unknown): NormalizedResponse {
   if (isSupertest(response)) return fromSupertest(response);
   if (isAxios(response)) return fromAxios(response);
-  if (isNormalized(response)) return response;
+  if (isNormalized(response)) return fromNormalized(response);
 
   if (typeof Response !== 'undefined' && response instanceof Response) {
     throw new UnsupportedResponseError(
@@ -146,6 +146,17 @@ function axiosUrl(config: AxiosResponse['config']): string {
   const url = config.url ?? '';
   if (/^[a-z][a-z\d+.-]*:/i.test(url) || !config.baseURL) return url;
   return `${config.baseURL.replace(/\/+$/, '')}/${url.replace(/^\/+/, '')}`;
+}
+
+/** Hand-made objects may not follow the conventions (header case, method case), so they are normalized too. */
+function fromNormalized(response: NormalizedResponse): NormalizedResponse {
+  return {
+    method: response.method.toUpperCase(),
+    url: response.url,
+    status: response.status,
+    headers: lowerCaseHeaders(response.headers),
+    body: emptyToUndefined(response.body),
+  };
 }
 
 function isNormalized(value: unknown): value is NormalizedResponse {

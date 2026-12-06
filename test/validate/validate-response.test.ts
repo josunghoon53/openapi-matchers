@@ -110,6 +110,14 @@ describe('validateResponse', () => {
     );
   });
 
+  it('reads a hand-made response with a capitalized Content-Type header', () => {
+    const twoTypes = loadSpec({ openapi: '3.0.3', paths: { '/x': { get: { responses: { '200': { description: 'ok', content: {
+      'application/json': { schema: { type: 'object' } },
+      'text/plain': { schema: { type: 'string' } },
+    } } } } } } });
+
+    expect(validateResponse(twoTypes, { method: 'GET', url: '/x', status: 200, headers: { 'Content-Type': 'application/json' }, body: {} }).ok).toBe(true);
+  });
   it('reports a content type that is not documented', () => {
     expect(validateResponse(spec, response({ headers: { 'content-type': 'text/html' }, body: '<p>' })).errors[0]).toMatchObject({
       kind: 'content-type',

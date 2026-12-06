@@ -74,9 +74,14 @@ describe('normalizeResponse with axios', () => {
 });
 
 describe('normalizeResponse with other values', () => {
-  it('returns a normalized response as it is', () => {
+  it('returns a normalized response with the same values', () => {
     const response = { method: 'GET', url: '/pets', status: 200, headers: {}, body: [] };
-    expect(normalizeResponse(response)).toBe(response);
+    expect(normalizeResponse(response)).toEqual(response);
+  });
+
+  it('normalizes a hand-made response: header names, method and an empty body', () => {
+    const response = { method: 'get', url: '/pets', status: 204, headers: { 'Content-Type': 'text/plain' }, body: '' };
+    expect(normalizeResponse(response)).toEqual({ method: 'GET', url: '/pets', status: 204, headers: { 'content-type': 'text/plain' }, body: undefined });
   });
 
   it('asks for fromFetch when given a fetch Response', async () => {
