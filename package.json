@@ -7,6 +7,25 @@
   "main": "./dist/index.cjs",
   "module": "./dist/index.mjs",
   "types": "./dist/index.d.cts",
+  "typesVersions": {
+    "*": {
+      "vitest": [
+        "./dist/vitest/index.d.cts"
+      ],
+      "vitest/global": [
+        "./dist/vitest/global.d.cts"
+      ],
+      "jest": [
+        "./dist/jest/index.d.cts"
+      ],
+      "jest/global-setup": [
+        "./dist/jest/global-setup.d.cts"
+      ],
+      "jest/global-teardown": [
+        "./dist/jest/global-teardown.d.cts"
+      ]
+    }
+  },
   "exports": {
     ".": {
       "import": {
@@ -82,7 +101,7 @@
     "test": "vitest run",
     "test:package": "node e2e/run.mjs",
     "typecheck": "tsc -p .",
-    "lint:package": "npm run build && publint && attw --pack . --profile node16",
+    "lint:package": "npm run build && publint && attw --pack .",
     "prepack": "npm run build"
   },
   "dependencies": {

@@ -59,6 +59,8 @@ try {
   check('jest: injectGlobals false', result.status === 0, result.output);
   result = run(jestDir, npx, ['tsc', '-p', '.']);
   check('jest: types for @types/jest and @jest/globals (skipLibCheck false)', result.status === 0, result.output);
+  result = run(jestDir, npx, ['tsc', '-p', 'tsconfig.node10.json']);
+  check('jest: types with module commonjs (moduleResolution node10)', result.status === 0, result.output);
 } finally {
   rmSync(workspace, { recursive: true, force: true });
 }

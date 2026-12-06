@@ -1,0 +1,11 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "commonjs",
+    "strict": true,
+    "skipLibCheck": false,
+    "noEmit": true,
+    "types": ["node", "jest"]
+  },
+  "include": ["types.test-d.ts"]
+}
