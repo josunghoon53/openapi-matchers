@@ -1,0 +1,2 @@
+# Keep LF line endings on every platform, so specs, fixtures and expected output match on Windows too.
+* text=auto eol=lf
