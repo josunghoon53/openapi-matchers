@@ -72,6 +72,9 @@ const spec = loadSpec({
         type: 'object',
         properties: { pet: { $ref: '#/components/schemas/ClosedPet' }, dogs: { type: 'array', items: { $ref: '#/components/schemas/ClosedDog' } } },
       },
+      DogsContaining: { type: 'array', contains: { $ref: '#/components/schemas/ClosedDog' } },
+      DogsUnevaluated: { type: 'array', unevaluatedItems: { $ref: '#/components/schemas/ClosedDog' } },
+      DogMap: { type: 'object', unevaluatedProperties: { $ref: '#/components/schemas/ClosedDog' } },
       Box: {
         type: 'object',
         required: ['size'],
@@ -220,6 +223,18 @@ describe('formatAjvErrors', () => {
       { instancePath: '/pet/extra', message: 'is not allowed by the schema' },
       { instancePath: '/dogs/0/bark', message: hint },
     ]);
+  });
+
+  it.each([
+    ['contains', 'DogsContaining', [{ bark: true }], '/0'],
+    ['unevaluatedItems', 'DogsUnevaluated', [{ bark: true }], '/0'],
+    ['unevaluatedProperties', 'DogMap', { k: { bark: true } }, '/k'],
+  ])('gives the allOf hint for a schema reached through %s', (_, schemaName, value, path) => {
+    expect(errorsFor(schemaName, value)).toContainEqual({
+      instancePath: `${path}/bark`,
+      message:
+        'is not allowed by the schema (additionalProperties: false in an allOf member also rejects the properties of the other members; use strict: true, or unevaluatedProperties: false in OpenAPI 3.1, instead)',
+    });
   });
 
   it('does not suggest strict: true in strict mode', () => {

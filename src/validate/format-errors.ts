@@ -336,14 +336,18 @@ function allOfWalk(spec: Spec, root: unknown): (instancePath: string, target: un
   };
 }
 
-/** The schemas of `object` that apply to its value's property or item `segment`. */
+/**
+ * The schemas of `object` that apply to its value's property or item `segment`. `not` and
+ * `propertyNames` are not followed: Ajv drops the errors inside `not`, and `propertyNames` checks
+ * names, which are strings, so neither can report an additional property.
+ */
 function below(object: Schema, segment: string): unknown[] {
-  const result: unknown[] = [object.additionalProperties, object.items];
+  const result: unknown[] = [object.additionalProperties, object.items, object.unevaluatedProperties];
   if (isRecord(object.properties)) result.push(object.properties[segment]);
   for (const [pattern, value] of Object.entries(isRecord(object.patternProperties) ? object.patternProperties : {})) {
     if (matches(pattern, segment)) result.push(value);
   }
-  if (/^\d+$/.test(segment)) result.push(arrayOf(object.prefixItems)[Number(segment)]);
+  if (/^\d+$/.test(segment)) result.push(arrayOf(object.prefixItems)[Number(segment)], object.contains, object.unevaluatedItems);
   return result;
 }
 
