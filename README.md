@@ -109,7 +109,10 @@ or fails the same way.
 ## Responses you can check
 
 - supertest responses
-- axios responses
+- axios responses. axios parses a body that looks like JSON even when it is `text/plain`, so in Node
+  the text `"1.50"` arrives as the number `1.5`, and such a body is not checked against a string
+  schema. To check text bodies, keep them as text with `responseType: 'text'` or
+  `transitional: { forcedJSONParsing: false }`.
 - fetch responses, read first with `fromFetch`:
 
   ```ts

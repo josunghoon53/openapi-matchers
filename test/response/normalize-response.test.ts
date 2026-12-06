@@ -3,6 +3,8 @@ import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { normalizeResponse, UnsupportedResponseError } from '../../src/response/normalize-response.js';
+import { loadSpec } from '../../src/spec/load-spec.js';
+import { validateResponse } from '../../src/validate/validate-response.js';
 import { startServer } from '../server.js';
 
 let server: Awaited<ReturnType<typeof startServer>>;
@@ -56,7 +58,7 @@ describe('normalizeResponse with axios', () => {
     expect(normalizeResponse(await axios.get(`${server.baseUrl}/empty`)).body).toBeUndefined();
   });
 
-  it('keeps a text body as text when axios has parsed it as JSON', () => {
+  it('recovers a text body that axios has parsed as JSON only from the original text', () => {
     const textResponse = (data: unknown, request?: unknown) => ({
       status: 200,
       headers: { 'content-type': 'text/plain' },
@@ -66,10 +68,35 @@ describe('normalizeResponse with axios', () => {
     });
 
     expect(normalizeResponse(textResponse(123, { responseText: '123' })).body).toBe('123');
-    expect(normalizeResponse(textResponse(123)).body).toBe('123');
-    expect(normalizeResponse(textResponse({ a: 1 })).body).toBe('{"a":1}');
+    expect(normalizeResponse(textResponse(1.5, { responseText: '1.50' })).body).toBe('1.50');
+    // In Node there is no original text, and JSON.stringify would turn "1.50" into "1.5":
+    // the parsed value is kept, so the body is not checked against a string schema.
+    expect(normalizeResponse(textResponse(123)).body).toBe(123);
+    expect(normalizeResponse(textResponse(1.5)).body).toBe(1.5);
+    expect(normalizeResponse(textResponse({ a: 1 })).body).toEqual({ a: 1 });
     expect(normalizeResponse(textResponse('abc')).body).toBe('abc');
     expect(normalizeResponse({ ...textResponse(Buffer.from([1])), headers: { 'content-type': 'application/pdf' } }).body).toBeInstanceOf(Uint8Array);
+  });
+});
+
+describe('a text body that looks like JSON, read with axios in Node', () => {
+  const spec = loadSpec({
+    openapi: '3.1.0',
+    paths: { '/price': { get: { responses: { '200': { description: 'ok', content: { 'text/plain': { schema: { type: 'string', pattern: '^\\d+\\.\\d{2}$' } } } } } } } },
+  });
+
+  it('is not checked when axios has parsed it, instead of failing on a changed text', async () => {
+    const response = await axios.get(`${server.baseUrl}/price`);
+
+    expect(normalizeResponse(response).body).toBe(1.5);
+    expect(validateResponse(spec, response).ok).toBe(true);
+  });
+
+  it('is checked when axios keeps the text', async () => {
+    const response = await axios.get(`${server.baseUrl}/price`, { responseType: 'text' });
+
+    expect(normalizeResponse(response).body).toBe('1.50');
+    expect(validateResponse(spec, response).ok).toBe(true);
   });
 });
 

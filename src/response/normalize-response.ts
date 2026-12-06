@@ -130,7 +130,10 @@ function fromAxios(response: AxiosResponse): NormalizedResponse {
 
 /**
  * axios parses any body that looks like JSON, so a text/plain "123" arrives as the number 123.
- * For a non-JSON content type the text is recovered, so it is checked like other clients' text.
+ * For a non-JSON content type the text is recovered from the browser's XMLHttpRequest, so it is
+ * checked like other clients' text. In Node the original text is gone: JSON.stringify would not give
+ * it back ("1.50" was parsed to 1.5), so the parsed value is kept, and a text body that is not a
+ * string is not checked.
  */
 function axiosText(response: AxiosResponse, contentType: string | undefined): string | undefined {
   const { data } = response;
@@ -139,7 +142,7 @@ function axiosText(response: AxiosResponse, contentType: string | undefined): st
 
   const request = response.request;
   if (isObject(request) && typeof request.responseText === 'string') return request.responseText;
-  return JSON.stringify(data);
+  return undefined;
 }
 
 function axiosUrl(config: AxiosResponse['config']): string {
