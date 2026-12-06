@@ -67,17 +67,38 @@ export function requestPaths(document: OpenApiDocument, url: string): Array<{ ba
 
 /** The base paths of `servers` ("" for a server at the root), longest first. */
 export function serverBasePaths(document: OpenApiDocument): string[] {
-  const bases = (document.servers ?? []).map((server) => {
-    const url = server.url.replace(/\{([^}]+)\}/g, (_, name: string) => server.variables?.[name]?.default ?? '');
-
-    try {
-      return trimTrailingSlash(new URL(url, 'http://localhost').pathname);
-    } catch {
-      return '';
-    }
-  });
+  const bases = (document.servers ?? []).flatMap((server) =>
+    serverUrls(server).map((url) => {
+      try {
+        return trimTrailingSlash(new URL(url, 'http://localhost').pathname);
+      } catch {
+        return '';
+      }
+    }),
+  );
 
   return [...new Set(bases.map((base) => (base === '/' ? '' : base)))].sort((a, b) => b.length - a.length);
+}
+
+/** Most server URLs one server may expand to; a spec with large enums should not slow every request. */
+const MAX_SERVER_URLS = 64;
+
+/**
+ * A server URL with its variables filled in: every combination of each variable's default and enum
+ * values, the all-defaults one first. Past MAX_SERVER_URLS combinations the rest are left out.
+ */
+function serverUrls(server: NonNullable<OpenApiDocument['servers']>[number]): string[] {
+  let urls = [server.url];
+
+  for (const name of new Set([...server.url.matchAll(/\{([^}]+)\}/g)].map((match) => match[1]!))) {
+    const variable = server.variables?.[name];
+    const values = [...new Set([variable?.default ?? '', ...(Array.isArray(variable?.enum) ? variable.enum.map(String) : [])])];
+    urls = urls
+      .flatMap((url) => values.map((value) => url.replaceAll(`{${name}}`, () => value)))
+      .slice(0, MAX_SERVER_URLS);
+  }
+
+  return urls;
 }
 
 function stripBase(pathname: string, base: string): string | undefined {

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { matchOperation } from '../../src/match/match-operation.js';
+import { matchOperation, serverBasePaths } from '../../src/match/match-operation.js';
 import { loadSpec } from '../../src/spec/load-spec.js';
 import type { OpenApiDocument } from '../../src/types.js';
 import { fixture } from '../helpers.js';
@@ -30,6 +30,30 @@ describe('matchOperation', () => {
   it('accepts a relative server URL (issue #247)', () => {
     const document = { openapi: '3.1.0', servers: [{ url: 'api/v2' }], paths: { '/a': { get: {} } } };
     expect(templateOf(document, 'GET', '/api/v2/a')).toBe('/a');
+  });
+
+  it('accepts every enum value of a server variable, not only the default', () => {
+    const document = {
+      openapi: '3.1.0',
+      servers: [{ url: '/{region}/{version}', variables: { region: { default: 'eu', enum: ['eu', 'us'] }, version: { default: 'v1', enum: ['v2'] } } }],
+      paths: { '/a': { get: {} } },
+    };
+    expect(templateOf(document, 'GET', '/eu/v1/a')).toBe('/a');
+    expect(templateOf(document, 'GET', '/us/v2/a')).toBe('/a');
+    expect(templateOf(document, 'GET', '/us/v1/a')).toBe('/a');
+    expect(templateOf(document, 'GET', '/fr/v1/a')).toBe('path-not-found');
+  });
+
+  it('stops expanding server variable enums past 64 combinations, keeping the defaults', () => {
+    const values = Array.from({ length: 10 }, (_, index) => `x${index}`);
+    const variable = (name: string) => ({ default: `${name}0`, enum: values });
+    const document = {
+      openapi: '3.1.0',
+      servers: [{ url: '/{a}/{b}', variables: { a: variable('a'), b: variable('b') } }],
+      paths: { '/p': { get: {} } },
+    };
+    expect(serverBasePaths(document)).toHaveLength(64);
+    expect(serverBasePaths(document)).toContain('/a0/b0');
   });
 
   it('reports the documented methods when the method is missing', () => {

@@ -5,7 +5,7 @@ export type JsonObject = Record<string, any>;
 
 export interface OpenApiDocument extends JsonObject {
   openapi: string;
-  servers?: Array<{ url: string; variables?: Record<string, { default?: string }> }>;
+  servers?: Array<{ url: string; variables?: Record<string, { default?: string; enum?: string[] }> }>;
   paths?: Record<string, JsonObject>;
   components?: JsonObject;
 }
