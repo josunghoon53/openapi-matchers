@@ -1,0 +1,74 @@
+import axios from 'axios';
+import request from 'supertest';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+
+import { normalizeResponse, UnsupportedResponseError } from '../../src/response/normalize-response.js';
+import { startServer } from '../server.js';
+
+let server: Awaited<ReturnType<typeof startServer>>;
+
+beforeAll(async () => {
+  server = await startServer();
+});
+
+afterAll(() => server.close());
+
+describe('normalizeResponse with supertest', () => {
+  it('reads method, path with query, status, headers and the parsed JSON body', async () => {
+    const response = normalizeResponse(await request(server.baseUrl).post('/json?x=1'));
+
+    expect(response).toMatchObject({ method: 'POST', url: '/json?x=1', status: 200, body: { id: 1 } });
+    expect(response.headers['content-type']).toBe('application/json; charset=utf-8');
+  });
+
+  it('gives undefined for an empty body', async () => {
+    expect(normalizeResponse(await request(server.baseUrl).get('/empty')).body).toBeUndefined();
+  });
+
+  it('gives the text of a text body', async () => {
+    expect(normalizeResponse(await request(server.baseUrl).get('/text')).body).toBe('hello');
+  });
+
+  it('gives a Buffer for a binary body', async () => {
+    expect(normalizeResponse(await request(server.baseUrl).get('/binary')).body).toBeInstanceOf(Uint8Array);
+  });
+});
+
+describe('normalizeResponse with axios', () => {
+  it('reads method, URL, status, headers and data', async () => {
+    const response = normalizeResponse(await axios.post(`${server.baseUrl}/json?x=1`));
+
+    expect(response).toMatchObject({ method: 'POST', url: `${server.baseUrl}/json?x=1`, status: 200, body: { id: 1 } });
+    expect(response.headers['content-type']).toBe('application/json; charset=utf-8');
+  });
+
+  it('joins baseURL and a relative URL', async () => {
+    const client = axios.create({ baseURL: `${server.baseUrl}/` });
+    expect(normalizeResponse(await client.get('json')).url).toBe(`${server.baseUrl}/json`);
+  });
+
+  it('gives undefined for an empty body', async () => {
+    expect(normalizeResponse(await axios.get(`${server.baseUrl}/empty`)).body).toBeUndefined();
+  });
+});
+
+describe('normalizeResponse with other values', () => {
+  it('returns a normalized response as it is', () => {
+    const response = { method: 'GET', url: '/pets', status: 200, headers: {}, body: [] };
+    expect(normalizeResponse(response)).toBe(response);
+  });
+
+  it('asks for fromFetch when given a fetch Response', async () => {
+    const response = await fetch(`${server.baseUrl}/json`);
+    expect(() => normalizeResponse(response)).toThrow(/fromFetch/);
+  });
+
+  it('asks for fromPlaywright when given a Playwright response', () => {
+    const playwrightLike = { status: () => 200, url: () => '/', headers: () => ({}), text: async () => '' };
+    expect(() => normalizeResponse(playwrightLike)).toThrow(/fromPlaywright/);
+  });
+
+  it('rejects anything else', () => {
+    expect(() => normalizeResponse({ foo: 1 })).toThrow(UnsupportedResponseError);
+  });
+});
