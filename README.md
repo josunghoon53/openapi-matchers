@@ -94,7 +94,17 @@ import jestOpenAPI from 'openapi-matchers/jest';
 jestOpenAPI(path.resolve('openapi.yaml'));
 ```
 
-Failure messages are worded differently from jest-openapi.
+Failure messages are worded differently from jest-openapi. Other differences:
+
+- OpenAPI 2 (Swagger) is not supported.
+- `spec` can be a relative path. It is resolved from the working directory.
+- The spec is checked only at the top level: OpenAPI 3.0 needs `paths`, and unknown top-level fields
+  are rejected. The rest of the document is not validated against the OpenAPI schema, and a JSON file
+  with duplicate keys is accepted (the last value wins).
+- Responses from `request` and `request-promise` are not supported.
+
+The jest-openapi test suite runs against this package in `test/compat`, checking that each case passes
+or fails the same way.
 
 ## Responses you can check
 
@@ -210,6 +220,7 @@ Each has a regression test.
 
 | Issue | |
 |---|---|
+| [#216](https://github.com/openapi-library/OpenAPIValidators/issues/216) | `$ref` to a schema in another file |
 | [#226](https://github.com/openapi-library/OpenAPIValidators/issues/226) | Range (`4XX`) and `default` responses, including a shared `$ref` response |
 | [#229](https://github.com/openapi-library/OpenAPIValidators/issues/229) | A literal path segment wins over a parameter |
 | [#240](https://github.com/openapi-library/OpenAPIValidators/issues/240) | `nullable` in OpenAPI 3.0 |
@@ -219,7 +230,9 @@ Each has a regression test.
 | [#277](https://github.com/openapi-library/OpenAPIValidators/issues/277) | String formats in OpenAPI 3.1 |
 | [#286](https://github.com/openapi-library/OpenAPIValidators/issues/286) | `:` in a path is a literal character |
 | [#288](https://github.com/openapi-library/OpenAPIValidators/issues/288) | Wildcard content types (`*/*`, `application/*`) |
+| [#296](https://github.com/openapi-library/OpenAPIValidators/issues/296) | The failure message explains why `additionalProperties: false` in an `allOf` member rejects the other members' properties |
 | [#299](https://github.com/openapi-library/OpenAPIValidators/issues/299) | Responses documented without a body |
+| [#301](https://github.com/openapi-library/OpenAPIValidators/issues/301) | Of two paths that differ only in parameter names, the one that documents the request's method wins |
 
 ## License
 
