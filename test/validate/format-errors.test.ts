@@ -52,6 +52,12 @@ const spec = loadSpec({
           { oneOf: [{ allOf: [{ $ref: '#/components/schemas/Base' }, { $ref: '#/components/schemas/Cat' }] }, { $ref: '#/components/schemas/Dog' }] },
         ],
       },
+      OwnerOrMany: {
+        oneOf: [
+          { anyOf: [{ $ref: '#/components/schemas/Owner' }, { type: 'string' }] },
+          { type: 'object', required: ['v', 'w', 'x', 'y', 'z'] },
+        ],
+      },
       Total: { type: 'object', properties: { total: { type: 'integer' } } },
       Page: {
         allOf: [
@@ -201,6 +207,15 @@ describe('formatAjvErrors', () => {
       { instancePath: '', message: 'does not match any oneOf schema; closest is Dog' },
       { instancePath: '/kind', message: 'is required but missing' },
       { instancePath: '/bark', message: 'is required but missing' },
+    ]);
+  });
+
+  it('ranks a branch by its own type, not by the type of a nested branch', () => {
+    expect(errorsFor('OwnerOrMany', {})).toEqual([
+      { instancePath: '', message: 'does not match any oneOf schema; closest is oneOf[0]' },
+      { instancePath: '', message: 'does not match any anyOf schema; closest is Owner' },
+      { instancePath: '/a', message: 'is required but missing' },
+      { instancePath: '/b', message: 'is required but missing' },
     ]);
   });
 });

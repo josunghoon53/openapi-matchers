@@ -139,7 +139,7 @@ function closestBranch(spec: Spec, branches: unknown[], data: unknown): number {
   for (const [index, branch] of branches.entries()) {
     const validate = spec.compile(branch as Schema);
     const errors = validate(data) ? [] : (validate.errors ?? []);
-    const wrongType = errors.some((branchError) => branchError.instancePath === '' && branchError.keyword === 'type');
+    const wrongType = typeRulesOut(spec, branch, data);
     const count = errors.length;
     if (best === undefined || Number(wrongType) < Number(best.wrongType) || (wrongType === best.wrongType && count < best.count)) {
       closest = index;
@@ -148,6 +148,35 @@ function closestBranch(spec: Spec, branches: unknown[], data: unknown): number {
   }
 
   return closest;
+}
+
+/**
+ * Whether the branch's own type, or that of a schema it refers to or extends with allOf, does not fit
+ * the value. Types inside nested oneOf/anyOf branches do not count: another nested branch may fit.
+ */
+function typeRulesOut(spec: Spec, schema: unknown, data: unknown, depth = 0): boolean {
+  if (depth > 32 || schema === null || typeof schema !== 'object') return false;
+
+  const object = schema as Schema;
+  if (object.type !== undefined && ![object.type].flat().some((type) => fitsType(type, data))) return true;
+
+  const applied = [...(typeof object.$ref === 'string' ? [spec.resolveRef(object.$ref)] : []), ...(Array.isArray(object.allOf) ? object.allOf : [])];
+  return applied.some((member) => typeRulesOut(spec, member, data, depth + 1));
+}
+
+function fitsType(type: unknown, data: unknown): boolean {
+  switch (type) {
+    case 'null':
+      return data === null;
+    case 'array':
+      return Array.isArray(data);
+    case 'object':
+      return data !== null && typeof data === 'object' && !Array.isArray(data);
+    case 'integer':
+      return Number.isInteger(data);
+    default:
+      return typeof data === type;
+  }
 }
 
 function isNullSchema(schema: unknown): boolean {
