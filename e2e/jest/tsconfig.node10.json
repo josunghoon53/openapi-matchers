@@ -2,6 +2,7 @@
   "compilerOptions": {
     "target": "ES2022",
     "module": "commonjs",
+    "moduleResolution": "node10",
     "strict": true,
     "skipLibCheck": false,
     "noEmit": true,
