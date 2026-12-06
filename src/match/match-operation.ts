@@ -51,8 +51,9 @@ export function matchOperation(
   const found = candidates.find((candidate) => candidate.operation !== undefined);
 
   if (found === undefined) {
-    const { template, base, pathItem } = candidates[0]!;
-    const allowed = HTTP_METHODS.filter((name) => pathItem[name]).map((name) => name.toUpperCase());
+    // Every tied template could have been meant, so the methods of all of them are listed.
+    const { template, base } = candidates[0]!;
+    const allowed = HTTP_METHODS.filter((name) => candidates.some(({ pathItem }) => pathItem[name])).map((name) => name.toUpperCase());
     return { kind: 'method-not-allowed', pathTemplate: template, base, allowed };
   }
 

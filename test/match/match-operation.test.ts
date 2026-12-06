@@ -105,13 +105,14 @@ describe('matchOperation', () => {
       kind: 'method-not-allowed',
       pathTemplate: '/order/{contractId}/{orderId}',
       base: '',
-      allowed: ['GET'],
+      // Either tied template could have been meant, so the methods of both are listed.
+      allowed: ['GET', 'DELETE'],
     });
   });
 
   it('still prefers more literal segments over a template that documents the method (issue #301)', () => {
     const document = { openapi: '3.1.0', paths: { '/a/{x}': { delete: {} }, '/a/b': { get: {} } } };
-    expect(matchOperation(document, 'DELETE', '/a/b', noRefs)).toMatchObject({ kind: 'method-not-allowed', pathTemplate: '/a/b' });
+    expect(matchOperation(document, 'DELETE', '/a/b', noRefs)).toMatchObject({ kind: 'method-not-allowed', pathTemplate: '/a/b', allowed: ['GET'] });
   });
 
   it('follows a path item $ref to another file', () => {
