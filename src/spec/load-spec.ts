@@ -1,0 +1,153 @@
+import { existsSync, readFileSync } from 'node:fs';
+import { basename, resolve } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+
+import Ajv2020 from 'ajv/dist/2020.js';
+import addFormats from 'ajv-formats';
+import { parse as parseYaml } from 'yaml';
+
+import type { OpenApiDocument, OpenApiVersion, Spec } from '../types.js';
+import { convertOpenApi30Schemas } from './convert-schema.js';
+import { getByPointer } from './pointer.js';
+
+/** Ajv key of a spec that was passed as an object. */
+const OBJECT_ROOT_KEY = 'openapi-matchers:spec';
+
+export class SpecError extends Error {
+  override name = 'SpecError';
+}
+
+/**
+ * Loads an OpenAPI 3.0 or 3.1 document from a YAML or JSON file, or from an object.
+ * Files that it references with `$ref` are loaded too. Loading is synchronous.
+ */
+export function loadSpec(source: string | object): Spec {
+  const files = new Map<string, unknown>();
+  let rootKey: string;
+  let name: string;
+
+  if (typeof source === 'string') {
+    const path = resolve(source);
+    if (!existsSync(path)) throw new SpecError(`OpenAPI file not found: ${path}`);
+    rootKey = pathToFileURL(path).href;
+    name = basename(path);
+    loadFiles(rootKey, files);
+  } else {
+    rootKey = OBJECT_ROOT_KEY;
+    name = 'spec';
+    const document = structuredClone(source);
+    files.set(rootKey, document);
+    rewriteRefs(document, rootKey, () => {});
+  }
+
+  const document = files.get(rootKey) as OpenApiDocument;
+  const version = detectVersion(document, name);
+
+  if (version === '3.0') {
+    for (const file of files.values()) convertOpenApi30Schemas(file);
+  }
+
+  const ajv = new Ajv2020({ strict: false, allErrors: true, validateSchema: false, verbose: true });
+  addFormats(ajv);
+  for (const [key, file] of files) ajv.addSchema(file as object, key);
+
+  return {
+    version,
+    name,
+    rootKey,
+    document,
+    ajv,
+    resolveRef: (ref) => {
+      const hash = ref.indexOf('#');
+      const file = hash === -1 ? ref : ref.slice(0, hash);
+      return getByPointer(files.get(file), hash === -1 ? '' : ref.slice(hash + 1));
+    },
+  };
+}
+
+function loadFiles(rootKey: string, files: Map<string, unknown>): void {
+  const queue = [rootKey];
+
+  while (queue.length > 0) {
+    const href = queue.shift()!;
+    if (files.has(href)) continue;
+
+    const path = fileURLToPath(href);
+    if (!existsSync(path)) throw new SpecError(`Referenced file not found: ${path}`);
+
+    const document = parseFile(path);
+    files.set(href, document);
+    rewriteRefs(document, href, (file) => {
+      if (!files.has(file)) queue.push(file);
+    });
+  }
+}
+
+function parseFile(path: string): unknown {
+  const text = readFileSync(path, 'utf8');
+
+  try {
+    return path.endsWith('.json') ? JSON.parse(text) : parseYaml(text);
+  } catch (error) {
+    throw new SpecError(`Could not parse ${path}: ${(error as Error).message}`);
+  }
+}
+
+/**
+ * Makes every `$ref` absolute, so any schema in the spec can be compiled on its own.
+ * Calls `found` with the file part of each reference.
+ */
+function rewriteRefs(node: unknown, base: string, found: (file: string) => void): void {
+  if (Array.isArray(node)) {
+    for (const item of node) rewriteRefs(item, base, found);
+    return;
+  }
+
+  if (node === null || typeof node !== 'object') {
+    return;
+  }
+
+  const object = node as Record<string, unknown>;
+
+  for (const [key, value] of Object.entries(object)) {
+    if (key === '$ref' && typeof value === 'string') {
+      const absolute = absoluteRef(value, base);
+      object[key] = absolute;
+      found(absolute.split('#')[0]!);
+    } else {
+      rewriteRefs(value, base, found);
+    }
+  }
+}
+
+function absoluteRef(ref: string, base: string): string {
+  if (ref.startsWith('#')) {
+    return base + ref;
+  }
+
+  if (base === OBJECT_ROOT_KEY) {
+    throw new SpecError(`The $ref "${ref}" points to another file. Pass the spec as a file path so that it can be resolved.`);
+  }
+
+  const absolute = new URL(ref, base);
+  if (absolute.protocol !== 'file:') {
+    throw new SpecError(`The $ref "${ref}" is not a local file. Only local files are supported.`);
+  }
+
+  return absolute.href;
+}
+
+function detectVersion(document: OpenApiDocument | undefined, name: string): OpenApiVersion {
+  const version = document?.openapi;
+
+  if (typeof version === 'string' && /^3\.0\./.test(version)) return '3.0';
+  if (typeof version === 'string' && /^3\.[12]\./.test(version)) return '3.1';
+
+  if (typeof document?.swagger === 'string') {
+    throw new SpecError(`${name} is Swagger ${document.swagger}. openapi-matchers supports OpenAPI 3.0 and 3.1.`);
+  }
+
+  throw new SpecError(
+    `${name} has no supported "openapi" version (found ${JSON.stringify(version)}). openapi-matchers supports OpenAPI 3.0 and 3.1.`,
+  );
+}
