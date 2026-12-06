@@ -1,0 +1,125 @@
+import { mkdtempSync, readdirSync, readFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+import { afterEach, describe, expect, it } from 'vitest';
+
+import { COVERAGE_DIR_ENV } from '../../src/coverage/recorder.js';
+import { SpecError } from '../../src/spec/load-spec.js';
+import type { NormalizedResponse } from '../../src/types.js';
+import { setupOpenApi } from '../../src/vitest/index.js';
+import { fixture } from '../helpers.js';
+
+const petstore = fixture('petstore-30.yaml');
+const response = (overrides: Partial<NormalizedResponse> = {}): NormalizedResponse => ({
+  method: 'GET',
+  url: '/pets/1',
+  status: 200,
+  headers: { 'content-type': 'application/json' },
+  body: { id: 1, name: 'Rex' },
+  ...overrides,
+});
+
+afterEach(() => {
+  delete process.env[COVERAGE_DIR_ENV];
+});
+
+describe('toSatisfyApiSpec (Vitest)', () => {
+  it('passes a documented response and fails one that does not match, with the errors in the message', () => {
+    setupOpenApi({ spec: petstore });
+
+    expect(response()).toSatisfyApiSpec();
+    expect(() => expect(response({ body: { id: 'x' } })).toSatisfyApiSpec()).toThrow(
+      [
+        'expected GET /pets/1 → 200 to satisfy the API spec',
+        '',
+        '  $.name  is required but missing',
+        '  $.id    must be integer, received "x" (string)',
+        '',
+        '  spec: petstore-30.yaml#/paths/~1pets~1{petId}/get/responses/200/content/application~1json',
+      ].join('\n'),
+    );
+  });
+
+  it('works with .not', () => {
+    setupOpenApi({ spec: petstore });
+
+    expect(response({ status: 500, body: undefined, headers: {} })).not.toSatisfyApiSpec();
+    expect(() => expect(response()).not.toSatisfyApiSpec()).toThrow(
+      'expected GET /pets/1 → 200 not to satisfy the API spec, but it does',
+    );
+  });
+
+  it('uses strict from setupOpenApi and lets a call turn it off', () => {
+    setupOpenApi({ spec: petstore, strict: true });
+    const extra = response({ body: { id: 1, name: 'Rex', secret: 'x' } });
+
+    expect(() => expect(extra).toSatisfyApiSpec()).toThrow('$.secret  is not documented in the schema (strict)');
+    expect(extra).toSatisfyApiSpec({ strict: false });
+  });
+
+  it('skips paths in ignorePaths, by request path or by path template', () => {
+    setupOpenApi({ spec: petstore, ignorePaths: ['/health', '/pets/{petId}'] });
+
+    expect(response({ url: '/health', body: 'ok' })).toSatisfyApiSpec();
+    expect(response({ body: { id: 'x' } })).toSatisfyApiSpec();
+    expect(() => expect(response({ url: '/pets', body: {} })).toSatisfyApiSpec()).toThrow('must be array');
+  });
+
+  it('throws the reason when the response object is not supported', () => {
+    setupOpenApi({ spec: petstore });
+
+    expect(() => expect({ foo: 1 }).toSatisfyApiSpec()).toThrow('Unsupported response object');
+  });
+});
+
+describe('toSatisfySchemaInApiSpec (Vitest)', () => {
+  it('checks a value against a schema in components.schemas', () => {
+    setupOpenApi({ spec: petstore });
+
+    expect({ id: 1, name: 'Rex' }).toSatisfySchemaInApiSpec('Pet');
+    expect({ id: 1 }).not.toSatisfySchemaInApiSpec('Pet');
+    expect(() => expect({ id: 1 }).toSatisfySchemaInApiSpec('Pet')).toThrow(
+      [
+        'expected value to satisfy the Pet schema in the API spec',
+        '',
+        '  $.name  is required but missing',
+        '',
+        '  spec: petstore-30.yaml#/components/schemas/Pet',
+      ].join('\n'),
+    );
+  });
+
+  it('throws a SpecError for a schema that is not in the spec', () => {
+    setupOpenApi({ spec: petstore });
+
+    expect(() => expect({}).toSatisfySchemaInApiSpec('Nope')).toThrow(SpecError);
+  });
+});
+
+describe('coverage (Vitest)', () => {
+  it('needs the global setup', () => {
+    expect(() => setupOpenApi({ spec: petstore, coverage: true })).toThrow(
+      "coverage needs the global setup of openapi-matchers. Add globalSetup: ['openapi-matchers/vitest/global'] to the Vitest config.",
+    );
+  });
+
+  it('records each documented response a test checked, but not ignored paths', () => {
+    const directory = mkdtempSync(join(tmpdir(), 'om-matchers-test-'));
+    process.env[COVERAGE_DIR_ENV] = directory;
+    setupOpenApi({ spec: petstore, coverage: true, ignorePaths: ['/pets/mine'] });
+
+    expect(response()).toSatisfyApiSpec();
+    expect(response({ status: 404, body: undefined, headers: {} })).toSatisfyApiSpec();
+    expect(response({ url: '/pets/mine', body: [] })).toSatisfyApiSpec();
+
+    const [file] = readdirSync(directory) as [string];
+    const written = JSON.parse(readFileSync(join(directory, file), 'utf8'));
+
+    expect(written.covered).toEqual([
+      { path: '/pets/{petId}', method: 'GET', status: '200' },
+      { path: '/pets/{petId}', method: 'GET', status: '404' },
+    ]);
+    expect(written.operations).toHaveLength(9);
+  });
+});
