@@ -94,6 +94,12 @@ describe('validateResponse', () => {
     expect(validateResponse(spec, response({ method: 'DELETE', status: 204, headers: {}, body: undefined })).ok).toBe(true);
   });
 
+  it('does not flag an empty binary body as a body in strict mode', () => {
+    const noContent = loadSpec({ openapi: '3.0.3', paths: { '/file': { get: { responses: { '200': { description: 'ok' } } } } } });
+    const supertestLike = { status: 200, headers: { 'content-type': 'application/pdf' }, body: Buffer.alloc(0), req: { method: 'GET', path: '/file' } };
+
+    expect(validateResponse(noContent, supertestLike, { strict: true }).ok).toBe(true);
+  });
   it('flags a body on a response documented without one in strict mode', () => {
     expect(validateResponse(spec, response({ status: 404, body: { message: 'x' } }), { strict: true }).errors[0]?.kind).toBe('body');
   });

@@ -32,6 +32,11 @@ describe('normalizeResponse with supertest', () => {
   it('gives a Buffer for a binary body', async () => {
     expect(normalizeResponse(await request(server.baseUrl).get('/binary')).body).toBeInstanceOf(Uint8Array);
   });
+
+  it('gives undefined for an empty binary body', () => {
+    const empty = { status: 200, headers: { 'content-type': 'application/pdf' }, body: Buffer.alloc(0), req: { method: 'GET', path: '/file' } };
+    expect(normalizeResponse(empty).body).toBeUndefined();
+  });
 });
 
 describe('normalizeResponse with axios', () => {

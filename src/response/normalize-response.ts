@@ -50,6 +50,12 @@ export function lowerCaseHeaders(headers: unknown): Record<string, string> {
   return result;
 }
 
+/** An empty string or zero-length Buffer is what clients give for a response without a body. */
+function emptyToUndefined(body: unknown): unknown {
+  if (body === '' || (body instanceof Uint8Array && body.length === 0)) return undefined;
+  return body;
+}
+
 /** Parses a text body the way a JSON client would. An empty body becomes undefined. */
 export function parseTextBody(text: string, contentType: string | undefined): unknown {
   if (text === '') return undefined;
@@ -88,7 +94,7 @@ function fromSupertest(response: SupertestResponse): NormalizedResponse {
     body = undefined;
   } else if (isJsonMediaType(headers['content-type']) || typeof response.text !== 'string') {
     // JSON is parsed by supertest; binary bodies come as a Buffer with no text.
-    body = response.body;
+    body = emptyToUndefined(response.body);
   } else {
     body = response.text;
   }
@@ -118,7 +124,7 @@ function fromAxios(response: AxiosResponse): NormalizedResponse {
     url: axiosUrl(response.config),
     status: response.status,
     headers,
-    body: body === '' ? undefined : body,
+    body: emptyToUndefined(body),
   };
 }
 
