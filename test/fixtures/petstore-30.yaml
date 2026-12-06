@@ -1,0 +1,108 @@
+openapi: 3.0.3
+info:
+  title: Petstore
+  version: 1.0.0
+servers:
+  - url: https://api.example.com/v1
+paths:
+  /pets:
+    get:
+      responses:
+        '200':
+          description: All pets
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Pet'
+    post:
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Pet'
+        4XX:
+          $ref: '#/components/responses/ClientError'
+  /pets/mine:
+    get:
+      responses:
+        '200':
+          description: My pets
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Pet'
+  /pets/{petId}:
+    get:
+      responses:
+        '200':
+          description: One pet
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Pet'
+        '404':
+          description: Not found
+        default:
+          description: Unexpected error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+    delete:
+      responses:
+        '204':
+          description: Deleted
+  /pets/{petId}/photo:
+    get:
+      responses:
+        '200':
+          description: Photo file
+          content:
+            application/octet-stream:
+              schema:
+                type: string
+                format: binary
+  /pets/{petId}/name:
+    get:
+      responses:
+        '200':
+          description: Name as text
+          content:
+            text/plain:
+              schema:
+                type: string
+                maxLength: 5
+components:
+  responses:
+    ClientError:
+      description: Client error
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+  schemas:
+    Pet:
+      type: object
+      required: [id, name]
+      properties:
+        id:
+          type: integer
+        name:
+          type: string
+        tag:
+          type: string
+          nullable: true
+        owner:
+          $ref: './owner.yaml'
+    Error:
+      type: object
+      required: [message]
+      properties:
+        message:
+          type: string

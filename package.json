@@ -1,0 +1,27 @@
+{
+  "name": "openapi-matchers",
+  "version": "0.0.0",
+  "description": "Vitest and Jest matchers that check HTTP responses against an OpenAPI 3.0/3.1 document",
+  "license": "MIT",
+  "type": "module",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "test": "vitest run",
+    "typecheck": "tsc -p ."
+  },
+  "dependencies": {
+    "ajv": "^8.20.0",
+    "ajv-formats": "^3.0.1",
+    "yaml": "^2.9.1"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.7",
+    "@types/supertest": "^7.2.1",
+    "axios": "^1.22.0",
+    "supertest": "^7.3.2",
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.2"
+  }
+}

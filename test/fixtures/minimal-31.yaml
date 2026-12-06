@@ -1,0 +1,21 @@
+openapi: 3.1.0
+info:
+  title: Minimal
+  version: 1.0.0
+paths:
+  /items/{id}:
+    get:
+      responses:
+        '200':
+          description: One item
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [id]
+                properties:
+                  id:
+                    type: string
+                    format: uuid
+                  note:
+                    type: [string, 'null']

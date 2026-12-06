@@ -1,0 +1,68 @@
+import type Ajv2020 from 'ajv/dist/2020.js';
+
+// A parsed JSON/YAML value. OpenAPI documents are loose, so code narrows it where needed.
+export type JsonObject = Record<string, any>;
+
+export interface OpenApiDocument extends JsonObject {
+  openapi: string;
+  servers?: Array<{ url: string; variables?: Record<string, { default?: string }> }>;
+  paths?: Record<string, JsonObject>;
+  components?: JsonObject;
+}
+
+// "3.1" covers every version whose schemas are JSON Schema 2020-12 (3.1 and 3.2).
+export type OpenApiVersion = '3.0' | '3.1';
+
+export interface Spec {
+  readonly version: OpenApiVersion;
+  /** File name shown in error messages, or "spec" for an object. */
+  readonly name: string;
+  /** Ajv key of the root document. Every `$ref` in the spec is absolute and starts with a key like this. */
+  readonly rootKey: string;
+  readonly document: OpenApiDocument;
+  readonly ajv: Ajv2020;
+  /** Returns the value an absolute `$ref` points to, or undefined. */
+  resolveRef(ref: string): unknown;
+}
+
+export interface NormalizedResponse {
+  /** Upper case, for example "GET". */
+  method: string;
+  /** Path and query, or a full URL. */
+  url: string;
+  status: number;
+  /** Header names in lower case. */
+  headers: Record<string, string>;
+  /** Parsed JSON, text, a Buffer for binary bodies, or undefined when there is no body. */
+  body: unknown;
+}
+
+export type ValidationErrorKind = 'path' | 'method' | 'status' | 'content-type' | 'body';
+
+export interface ValidationError {
+  kind: ValidationErrorKind;
+  /** Where in the body the problem is, for example "$.owner.name". "$" is the whole body. */
+  instancePath: string;
+  message: string;
+  /** Where in the spec the response is documented, for example "openapi.yaml#/paths/~1pets/get/responses/200". */
+  specPointer: string;
+}
+
+export interface OperationMatch {
+  pathTemplate: string;
+  method: string;
+  /** The responses key that was used, such as "200", "4XX" or "default". */
+  statusKey?: string;
+}
+
+export interface ValidationResult {
+  ok: boolean;
+  errors: ValidationError[];
+  /** Set once the request matched an operation. The coverage report uses it. */
+  match?: OperationMatch;
+}
+
+export interface ValidateOptions {
+  /** Treat response properties that the schema does not document as errors. */
+  strict?: boolean;
+}
