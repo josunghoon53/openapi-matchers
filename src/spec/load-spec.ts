@@ -72,9 +72,9 @@ export function loadSpec(source: string | object): Spec {
   rewriteRefs(root, { file: rootKey, document: root, context });
   loadReferencedFiles(context);
 
-  if (version === '3.0') {
-    for (const file of context.files.values()) convertOpenApi30Schemas(file);
-  }
+  // 3.1 documents converted from 3.0 often keep `nullable` and boolean `exclusiveMinimum`. They are
+  // not JSON Schema, and Ajv throws on most of their forms, so they keep their 3.0 meaning there too.
+  for (const file of context.files.values()) convertOpenApi30Schemas(file);
 
   for (const [key, file] of context.files) ajv.addSchema(file as object, key);
   // Ajv writes the location of an `$id` or anchor as a JSON pointer without escaping keys outside

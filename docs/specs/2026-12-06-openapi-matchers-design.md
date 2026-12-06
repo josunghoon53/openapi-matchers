@@ -87,6 +87,7 @@ ESM과 CJS를 모두 내보낸다(원본 #265). 빌드는 tsdown이 하고, 진�
 ### ② 스키마 변환기
 - 3.1 스키마는 JSON Schema 2020-12이므로 거의 그대로 쓴다.
 - 3.0 스키마는 2020-12로 바꾼다. `nullable: true`는 `type`에 `"null"`을 더하고, boolean 형식의 `exclusiveMinimum`/`exclusiveMaximum`은 숫자 형식으로 바꾸고, `example`은 무시한다.
+- 3.0에서 옮겨 온 3.1 문서에 남은 `nullable`과 boolean `exclusiveMinimum`/`exclusiveMaximum`도 3.0과 같은 뜻으로 바꾼다. JSON Schema 키워드가 아니고, 그대로 두면 Ajv가 대부분의 형태(`type` 없는 `nullable` 등)에서 컴파일 오류를 낸다(OpenAI 스펙). `type`과 함께 쓴 `nullable`은 Ajv도 이미 null을 허용했으므로 결과가 같다.
 - 엄격 모드는 스키마를 바꾸지 않고, 검증 뒤에 데이터를 순회하며 문서에 없는 필드를 찾는다.
   `allOf` 멤버의 필드는 모두 문서화된 것으로 보고, `oneOf`/`anyOf`는 값이 맞는 분기의 필드만 문서화된 것으로 본다.
   `unevaluatedProperties: false`를 넣는 방식은 쓰지 않는다. 공유 컴포넌트에 넣으면 그 컴포넌트를 `allOf`로 확장한 모든 스키마가 확장 필드를 거부하기 때문이다.
