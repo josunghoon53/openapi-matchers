@@ -23,37 +23,48 @@ export class SpecError extends Error {
  * Files that it references with `$ref` are loaded too. Loading is synchronous.
  */
 export function loadSpec(source: string | object): Spec {
-  const files = new Map<string, unknown>();
-  // Schemas with an `$id`, by that id, so that references into them can be resolved too.
-  const ids = new Map<string, unknown>();
   let rootKey: string;
   let name: string;
+  let root: unknown;
 
   if (typeof source === 'string') {
     const path = resolve(source);
     if (!existsSync(path)) throw new SpecError(`OpenAPI file not found: ${path}`);
     rootKey = pathToFileURL(path).href;
     name = basename(path);
-    loadFiles(rootKey, files, ids);
+    root = parseFile(path);
   } else {
     rootKey = OBJECT_ROOT_KEY;
     name = 'spec';
-    const document = structuredClone(source);
-    files.set(rootKey, document);
-    rewriteRefs(document, { base: rootKey, found: () => {}, ids, inId: false });
+    root = structuredClone(source);
   }
 
-  const document = files.get(rootKey) as OpenApiDocument;
+  const document = root as OpenApiDocument;
   const version = detectVersion(document, name);
   checkTopLevel(document, name);
 
-  if (version === '3.0') {
-    for (const file of files.values()) convertOpenApi30Schemas(file);
-  }
-
   const ajv = new Ajv2020({ strict: false, allErrors: true, validateSchema: false, verbose: true, logger: quietFormatsLogger });
   addFormats(ajv);
-  for (const [key, file] of files) ajv.addSchema(file as object, key);
+
+  const context: LoadContext = {
+    name,
+    files: new Map([[rootKey, root]]),
+    ids: new Map(),
+    // A Schema Object of OpenAPI 3.0 has no `$id`, so only 3.1 and later change the base URI.
+    useIds: version !== '3.0',
+    // Resolve as Ajv does, so that the URIs written here are the ones Ajv registers.
+    resolveUri: (base, ref) => ajv.opts.uriResolver.resolve(base, ref),
+    queue: [],
+    deferred: [],
+  };
+  rewriteRefs(root, { file: rootKey, document: root, context });
+  loadReferencedFiles(context);
+
+  if (version === '3.0') {
+    for (const file of context.files.values()) convertOpenApi30Schemas(file);
+  }
+
+  for (const [key, file] of context.files) ajv.addSchema(file as object, key);
 
   return {
     version,
@@ -63,7 +74,7 @@ export function loadSpec(source: string | object): Spec {
     resolveRef: (ref) => {
       const hash = ref.indexOf('#');
       const file = hash === -1 ? ref : ref.slice(0, hash);
-      return getByPointer(files.get(file) ?? ids.get(file), hash === -1 ? '' : ref.slice(hash + 1));
+      return getByPointer(context.files.get(file) ?? context.ids.get(file), hash === -1 ? '' : ref.slice(hash + 1));
     },
     compile: (schema) => compileSchema(ajv, schema),
   };
@@ -85,22 +96,61 @@ function compileSchema(ajv: Ajv2020, schema: object): ValidateFunction {
   return (registered as ValidateFunction | undefined) ?? ajv.compile(schema);
 }
 
-function loadFiles(rootKey: string, files: Map<string, unknown>, ids: Map<string, unknown>): void {
-  const queue = [rootKey];
+interface LoadContext {
+  name: string;
+  /** Every loaded file, by its URL. */
+  files: Map<string, unknown>;
+  /** Schemas with an `$id`, by that id, so that references into them can be resolved too. */
+  ids: Map<string, unknown>;
+  useIds: boolean;
+  resolveUri: (base: string, ref: string) => string;
+  /** Files that were referenced but are not loaded yet. */
+  queue: string[];
+  /** References to other resources from inside a schema with an `$id`, resolved once every `$id` is known. */
+  deferred: DeferredRef[];
+}
 
-  while (queue.length > 0) {
-    const href = queue.shift()!;
-    if (files.has(href)) continue;
+interface DeferredRef {
+  object: Record<string, unknown>;
+  ref: string;
+  id: string;
+  file: string;
+}
 
-    const path = fileURLToPath(href);
-    if (!existsSync(path)) throw new SpecError(`Referenced file not found: ${path}`);
+function loadReferencedFiles(context: LoadContext): void {
+  const load = () => {
+    while (context.queue.length > 0) {
+      const href = context.queue.shift()!;
+      if (context.files.has(href)) continue;
 
-    const document = parseFile(path);
-    files.set(href, document);
-    const found = (file: string) => {
-      if (!files.has(file)) queue.push(file);
-    };
-    rewriteRefs(document, { base: href, found, ids, inId: false });
+      const path = fileURLToPath(href);
+      if (!existsSync(path)) throw new SpecError(`Referenced file not found: ${path}`);
+
+      const document = parseFile(path);
+      context.files.set(href, document);
+      rewriteRefs(document, { file: href, document, context });
+    }
+  };
+
+  load();
+
+  // A reference such as `$ref: Owner` inside a schema with an `$id` points to another `$id` if there
+  // is one with that URI. Otherwise it is a file next to the spec, as it is outside such a schema.
+  for (let i = 0; i < context.deferred.length; i++) {
+    const { object, ref, id, file } = context.deferred[i]!;
+    const uri = context.resolveUri(id, ref);
+    const resource = uri.split('#')[0]!;
+
+    if (context.ids.has(resource) || context.files.has(resource)) {
+      object.$ref = uri;
+      continue;
+    }
+
+    const absolute = absoluteRef(ref, file);
+    object.$ref = absolute;
+    const target = absolute.split('#')[0]!;
+    if (!context.files.has(target)) context.queue.push(target);
+    load();
   }
 }
 
@@ -142,13 +192,13 @@ const NAME_MAP_KEYS = new Set([
 ]);
 
 interface RefScope {
-  /** What relative references resolve against: the file, or the `$id` of the enclosing schema. */
-  base: string;
-  /** Called with the file part of each reference to a file. */
-  found: (file: string) => void;
-  ids: Map<string, unknown>;
-  /** Inside a schema with an `$id`, references are URIs for Ajv to resolve, not files to load. */
-  inId: boolean;
+  /** The URL of the file that is being rewritten. */
+  file: string;
+  /** The whole of that file. */
+  document: unknown;
+  /** The nearest enclosing schema with an `$id`, if any. */
+  id?: { uri: string; resource: object };
+  context: LoadContext;
 }
 
 /** Makes every `$ref` absolute, so any schema in the spec can be compiled on its own. */
@@ -163,27 +213,20 @@ function rewriteRefs(node: unknown, scope: RefScope, isNameMap = false): void {
   }
 
   const object = node as Record<string, unknown>;
+  const { context } = scope;
 
   // JSON Schema resolves references against the nearest `$id`, as Ajv does.
-  if (!isNameMap && typeof object.$id === 'string' && !object.$id.startsWith('#')) {
-    const id = resolveId(object.$id, scope.base);
-    // A relative `$id` in an object spec has no URL to resolve against: leave its references to Ajv.
-    if (id === undefined) return;
-    scope.ids.set(id, object);
-    scope = { ...scope, base: id, inId: true };
+  if (context.useIds && !isNameMap && typeof object.$id === 'string' && !object.$id.startsWith('#')) {
+    const uri = context.resolveUri(scope.id?.uri ?? scope.file, object.$id).split('#')[0]!;
+    context.ids.set(uri, object);
+    scope = { ...scope, id: { uri, resource: object } };
   }
 
   for (const [key, value] of Object.entries(object)) {
     if (isNameMap) {
       rewriteRefs(value, scope);
     } else if (key === '$ref' && typeof value === 'string') {
-      if (scope.inId) {
-        object[key] = new URL(value, scope.base).href;
-      } else {
-        const absolute = absoluteRef(value, scope.base);
-        object[key] = absolute;
-        scope.found(absolute.split('#')[0]!);
-      }
+      rewriteRef(object, value, scope);
     } else if (DATA_KEYS.has(key) || (key === 'examples' && Array.isArray(value))) {
       continue;
     } else {
@@ -192,14 +235,38 @@ function rewriteRefs(node: unknown, scope: RefScope, isNameMap = false): void {
   }
 }
 
-function resolveId(id: string, base: string): string | undefined {
-  try {
-    const url = new URL(id, base);
-    url.hash = '';
-    return url.href;
-  } catch {
-    return undefined;
+function rewriteRef(object: Record<string, unknown>, ref: string, scope: RefScope): void {
+  const { id, context } = scope;
+
+  if (id === undefined) {
+    const absolute = absoluteRef(ref, scope.file);
+    object.$ref = absolute;
+    const file = absolute.split('#')[0]!;
+    if (!context.files.has(file)) context.queue.push(file);
+    return;
   }
+
+  if (!ref.startsWith('#')) {
+    context.deferred.push({ object, ref, id: id.uri, file: scope.file });
+    return;
+  }
+
+  // A plain-name fragment ("#name") is an `$anchor`, which only Ajv knows.
+  const isPointer = ref === '#' || ref.startsWith('#/');
+  if (!isPointer || getByPointer(id.resource, ref.slice(1)) !== undefined) {
+    object.$ref = id.uri + ref;
+    return;
+  }
+
+  // Specs often write "#/components/..." inside a schema with an `$id`, meaning this document.
+  if (getByPointer(scope.document, ref.slice(1)) !== undefined) {
+    object.$ref = scope.file + ref;
+    return;
+  }
+
+  throw new SpecError(
+    `${context.name}: the $ref "${ref}" inside the schema with $id "${id.uri}" points to nothing, neither in that schema nor in the document.`,
+  );
 }
 
 function absoluteRef(ref: string, base: string): string {

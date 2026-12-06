@@ -141,6 +141,60 @@ describe('loadSpec', () => {
       expect(spec.compile(schemas.Wrapper)({ tagged: { tag: 'a' } })).toBe(false);
       expect(spec.compile(schemas.Wrapper)({ tagged: { tag: 'ab' } })).toBe(true);
     });
+
+    it('resolves a "#/components/..." reference against the document when the $id schema has no such part', () => {
+      const spec = loadSpec(fixture('schema-id/document-refs.yaml'));
+      const schemas = spec.document.components?.schemas;
+
+      expect(schemas.Pet.properties.owner.$ref).toBe(`${spec.rootKey}#/components/schemas/Owner`);
+      expect(spec.compile(schemas.Pet)({ owner: { name: 'a' }, friend: { nick: 'b' } })).toBe(true);
+      expect(spec.compile(schemas.Pet)({ owner: {} })).toBe(false);
+      expect(spec.compile(schemas.Pet)({ friend: {} })).toBe(false);
+    });
+
+    it('ignores $id in OpenAPI 3.0, whose Schema Object has no $id', () => {
+      const spec = loadSpec(fixture('schema-id/document-refs-30.yaml'));
+      const pet = spec.document.components?.schemas.Pet;
+
+      expect(pet.properties.owner.$ref).toBe(`${spec.rootKey}#/components/schemas/Owner`);
+      expect(spec.compile(pet)({ owner: { name: 'a' } })).toBe(true);
+      expect(spec.compile(pet)({ owner: {} })).toBe(false);
+    });
+
+    it('resolves such references in an object spec with a relative $id', () => {
+      const spec = loadSpec({
+        openapi: '3.1.0',
+        components: {
+          schemas: {
+            Pet: { $id: 'Pet', type: 'object', properties: { owner: { $ref: '#/components/schemas/Owner' } } },
+            Owner: { type: 'object', required: ['name'] },
+          },
+        },
+      });
+      const pet = spec.document.components?.schemas.Pet;
+
+      expect(spec.compile(pet)({ owner: { name: 'a' } })).toBe(true);
+      expect(spec.compile(pet)({ owner: {} })).toBe(false);
+    });
+
+    it('loads a file that a schema with an absolute $id refers to with a relative path', () => {
+      const spec = loadSpec(fixture('schema-id/file-ref.yaml'));
+      const pet = spec.document.components?.schemas.Pet;
+
+      expect(pet.properties.owner.$ref).toMatch(/^file:.*\/schema-id\/owner\.yaml$/);
+      expect(spec.compile(pet)({ owner: { name: 'a' } })).toBe(true);
+      expect(spec.compile(pet)({ owner: {} })).toBe(false);
+    });
+
+    it('fails at load time when a "#..." reference in such a schema points to nothing', () => {
+      const source = {
+        openapi: '3.1.0',
+        components: { schemas: { Pet: { $id: 'https://e.com/pet', properties: { owner: { $ref: '#/components/schemas/Nope' } } } } },
+      };
+
+      expect(() => loadSpec(source)).toThrow(SpecError);
+      expect(() => loadSpec(source)).toThrow(/"#\/components\/schemas\/Nope" inside the schema with \$id "https:\/\/e.com\/pet" points to nothing/);
+    });
   });
 
   it('ignores unknown formats quietly and still checks known ones', () => {
