@@ -47,6 +47,7 @@ describe('jestOpenAPI(filepathOrObject)', () => {
   });
 
   describe('non-absolute path', () => {
+    // Intended difference: relative paths are accepted. This still throws because "./" is a directory.
     it('throws an error', () => {
       const func = () => jestOpenAPI('./');
       expect(func).toThrow();
@@ -90,6 +91,7 @@ describe('jestOpenAPI(filepathOrObject)', () => {
       });
     });
     describe('JSON file that is invalid JSON', () => {
+      // Intended difference: duplicate keys are accepted. This still throws because the file has no "paths".
       it('throws an error', () => {
         const pathToApiSpec = path.resolve(
           '../../commonTestResources/exampleOpenApiFiles/invalid/fileFormat/invalidJsonFormat.json',

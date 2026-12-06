@@ -122,6 +122,11 @@ describe('loadSpec', () => {
     });
   });
 
+  it('throws a SpecError for a path that is a directory', () => {
+    expect(() => loadSpec('./')).toThrow(SpecError);
+    expect(() => loadSpec('./')).toThrow(/^Could not read .*EISDIR/);
+  });
+
   describe('schemas with their own $id', () => {
     it('resolves a "#..." reference against the nearest $id, not the file', () => {
       const spec = loadSpec(fixture('schema-id.yaml'));

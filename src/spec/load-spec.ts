@@ -155,7 +155,13 @@ function loadReferencedFiles(context: LoadContext): void {
 }
 
 function parseFile(path: string): unknown {
-  const text = readFileSync(path, 'utf8');
+  let text: string;
+  try {
+    text = readFileSync(path, 'utf8');
+  } catch (error) {
+    // A directory, or a file that cannot be read.
+    throw new SpecError(`Could not read ${path}: ${(error as Error).message}`);
+  }
 
   try {
     return path.endsWith('.json') ? JSON.parse(text) : parseYaml(text);

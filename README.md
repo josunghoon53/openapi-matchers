@@ -104,7 +104,9 @@ Failure messages are worded differently from jest-openapi. Other differences:
 - Responses from `request` and `request-promise` are not supported.
 
 The jest-openapi test suite runs against this package in `test/compat`, checking that each case passes
-or fails the same way.
+or fails the same way. Two of its cases fail for another reason than in jest-openapi because of the
+differences above: a relative path (`./` fails because it is a directory) and a JSON file with duplicate
+keys (it fails because it has no `paths`).
 
 ## Responses you can check
 
