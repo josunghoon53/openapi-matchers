@@ -27,7 +27,7 @@
 
 - Vitest와 Jest 매처: `toSatisfyApiSpec`, `toSatisfySchemaInApiSpec`
 - OpenAPI 3.0, 3.1
-- 응답 어댑터: supertest, axios, fetch(`fromFetch` 헬퍼), Playwright `APIResponse`
+- 응답 어댑터: supertest, axios, fetch(`fromFetch` 헬퍼), Playwright `APIResponse`(`fromPlaywright` 헬퍼)
 - 엄격 모드: 문서에 없는 응답 필드를 실패로 처리
 - 커버리지 보고: 테스트되지 않은 (경로, 메서드, 상태 코드)
 - 러너 없이 쓰는 함수 `validateResponse()`
@@ -40,6 +40,7 @@
 | 모든 응답 자동 검증 (원본 #237) | v0.2 |
 | 응답 헤더 검증 (원본 #205) | v0.2 |
 | 요청 검증 | 미정 |
+| URL로 스펙 읽기 | 사용자가 받아서 객체로 넘긴다. 동기 로딩과 맞지 않아 v0.1에서 제외 |
 | OpenAPI 2.0 (Swagger 2) | 지원하지 않음 |
 
 ## 3. 패키지 구조
@@ -62,7 +63,7 @@ ESM과 CJS를 모두 내보낸다(원본 #265).
 
 | 모듈 | 입력 → 출력 | 해결하는 원본 이슈 |
 |---|---|---|
-| ① 스펙 로더 | 경로, URL, 객체 → 해석된 스펙 + 버전 | #216, #305 |
+| ① 스펙 로더 | 경로, 객체 → 해석된 스펙 + 버전 | #216, #305 |
 | ② 스키마 변환기 | OpenAPI 스키마 → JSON Schema 2020-12 | #240, #296, #298 |
 | ③ 경로 매처 | (메서드, URL) → operation + 경로 템플릿 | #229, #247, #286, #301 |
 | ④ 응답 어댑터 | 클라이언트 응답 객체 → 공통 응답 | #251, #300 |
@@ -70,16 +71,19 @@ ESM과 CJS를 모두 내보낸다(원본 #265).
 | ⑥ 커버리지 수집기 | 검증 기록 → 보고서 | #260 |
 
 ### ① 스펙 로더
-- YAML과 JSON 파일, URL, 객체를 받는다.
-- 내부 `$ref`와 외부 파일 `$ref`를 모두 해석한다. 순환 참조는 그대로 유지한다.
+- YAML과 JSON 파일, 객체를 받는다. 로딩은 **동기**다. 원본 `jestOpenAPI(path)`가 동기라서 호환하려면 필요하다.
+- `$ref`가 가리키는 다른 파일도 읽는다. 모든 `$ref`를 절대 주소로 바꾼 뒤 파일마다 Ajv에 등록한다. 순환 참조는 그대로 둔다(Ajv가 처리한다). 비동기 전용인 `json-schema-ref-parser`는 쓰지 않는다.
+- 객체로 받은 스펙에 다른 파일을 가리키는 `$ref`가 있으면, 파일 경로로 넘기라는 오류를 낸다.
+- `openapi`가 3.0.x면 3.0으로, 3.1.x나 3.2.x면 2020-12 계열로 처리한다.
 - `openapi` 필드로 3.0과 3.1을 구분한다. 2.0이나 알 수 없는 버전은 설정 단계에서 오류를 낸다.
 
 ### ② 스키마 변환기
 - 3.1 스키마는 JSON Schema 2020-12이므로 거의 그대로 쓴다.
 - 3.0 스키마는 2020-12로 바꾼다. `nullable: true`는 `type`에 `"null"`을 더하고, boolean 형식의 `exclusiveMinimum`/`exclusiveMaximum`은 숫자 형식으로 바꾸고, `example`은 무시한다.
-- 엄격 모드에서는 객체 스키마에 `unevaluatedProperties: false`를 넣는다.
-  `additionalProperties: false`는 `allOf`와 함께 쓰면 정상 필드까지 거부하므로 쓰지 않는다.
-  사용자가 직접 `additionalProperties`를 지정한 스키마는 그대로 둔다.
+- 엄격 모드는 스키마를 바꾸지 않고, 검증 뒤에 데이터를 순회하며 문서에 없는 필드를 찾는다.
+  `allOf` 멤버의 필드는 모두 문서화된 것으로 보고, `oneOf`/`anyOf`는 값이 맞는 분기의 필드만 문서화된 것으로 본다.
+  `unevaluatedProperties: false`를 넣는 방식은 쓰지 않는다. 공유 컴포넌트에 넣으면 그 컴포넌트를 `allOf`로 확장한 모든 스키마가 확장 필드를 거부하기 때문이다.
+  `additionalProperties`나 `patternProperties`가 있거나 `properties`가 없는 객체는 자유 형식으로 보고 검사하지 않는다.
 - 검증 엔진은 Ajv(2020-12 모드)와 `ajv-formats`를 쓴다. 컴파일한 검증 함수는 스키마별로 캐시한다.
 
 ### ③ 경로 매처
@@ -100,16 +104,16 @@ interface NormalizedResponse {
   body: unknown;       // JSON이면 파싱한 값, 아니면 문자열 또는 undefined
 }
 ```
-- 지원 대상: supertest, axios, Playwright `APIResponse`, `fromFetch()`로 감싼 fetch `Response`.
+- 지원 대상: supertest, axios, `fromFetch()`로 읽은 fetch `Response`, `fromPlaywright()`로 읽은 Playwright `APIResponse`.
 - 어댑터는 응답 객체의 모양으로 종류를 판별한다.
 - 판별할 수 없으면 지원 목록과 `fromFetch` 사용법을 담은 오류를 낸다.
-- `fromFetch(res)`는 비동기 함수다. 본문을 읽어 `NormalizedResponse`를 만든다. 요청 메서드는 `fromFetch(res, { method })`로 받고, 없으면 GET으로 본다.
+- `fromFetch(res)`와 `fromPlaywright(res)`는 비동기 함수다. 본문을 읽어 `NormalizedResponse`를 만든다. 두 응답 모두 요청 메서드를 기록하지 않아서 `{ method }` 옵션으로 받고, 없으면 GET으로 본다.
 
 ### ⑤ 응답 검증기
 1. 상태 코드 정의를 고른다. 정확한 코드(`404`)를 먼저 찾고, 없으면 범위(`4XX`), 그다음 `default` 순서로 찾는다(#226). 모두 없으면 "문서에 없는 상태 코드" 오류를 낸다. 이 검사는 엄격 모드와 상관없이 항상 한다.
 2. content-type을 고른다. 정확한 타입을 먼저 찾고, 없으면 `application/*`, 그다음 `*/*` 순서로 찾는다(#288). 응답에 정의된 타입이 하나뿐이면 그것을 쓴다.
-3. 정의에 본문이 없는데 응답 본문이 비어 있으면 통과한다(#299).
-4. 본문을 Ajv로 검증한다. JSON이 아닌 본문은 `type: string` 스키마만 검증한다(`format: binary` 오탐 #275).
+3. 정의에 본문이 없으면 통과한다(#299). 다만 엄격 모드에서 응답에 본문이 있으면 실패한다. 정의에 본문이 있는데 응답에 없으면 실패한다.
+4. 본문을 Ajv로 검증한다. JSON 본문은 항상 검증한다. 그 밖의 본문은 텍스트이고 스키마가 `format: binary`가 아닌 문자열일 때만 검증한다(#275).
 5. 오류를 사람이 읽을 수 있는 형태로 정리한다(6절).
 
 ### ⑥ 커버리지 수집기
@@ -154,7 +158,7 @@ Jest도 `openapi-matchers/jest`에서 같은 `setupOpenApi`를 쓴다. `globalTe
 ### 옵션
 | 옵션 | 타입 | 기본값 | 의미 |
 |---|---|---|---|
-| `spec` | `string \| object` | (필수) | 스펙 경로, URL, 객체 |
+| `spec` | `string \| object` | (필수) | 스펙 파일 경로 또는 객체 |
 | `strict` | `boolean` | `false` | 문서에 없는 응답 필드를 실패로 처리 |
 | `coverage` | `boolean \| { failOnUncovered?: boolean; output?: string }` | `false` | 커버리지 보고. `failOnUncovered`면 미검증 항목이 있을 때 실패. `output` 기본값은 `openapi-coverage.json` |
 | `ignorePaths` | `(string \| RegExp)[]` | `[]` | 검증과 커버리지에서 뺄 경로 |
@@ -170,7 +174,7 @@ expect(res).toSatisfyApiSpec({ strict: false });
 ```ts
 import { loadSpec, validateResponse } from 'openapi-matchers';
 
-const spec = await loadSpec('./openapi.yaml');
+const spec = loadSpec('./openapi.yaml');
 const result = validateResponse(spec, res, { strict: true });
 // { ok: boolean; errors: ValidationError[] }
 
@@ -186,6 +190,8 @@ interface ValidationError {
 Vitest의 `Assertion`과 Jest의 `Matchers` 인터페이스를 확장해 자동완성을 제공한다.
 
 ## 6. 오류 메시지
+
+메시지는 영어로 쓴다. 아래 예시는 형식을 보여 주려고 한국어로 적었다.
 
 ```
 ✗ GET /users/1 → 200 응답이 스펙과 다릅니다
