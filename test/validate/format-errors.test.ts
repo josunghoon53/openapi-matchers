@@ -66,6 +66,12 @@ const spec = loadSpec({
           { type: 'object', additionalProperties: false, properties: { data: { type: 'array' } } },
         ],
       },
+      ClosedPet: { type: 'object', additionalProperties: false, properties: { name: { type: 'string' } } },
+      ClosedDog: { allOf: [{ $ref: '#/components/schemas/ClosedPet' }, { type: 'object', properties: { bark: { type: 'boolean' } } }] },
+      Kennel: {
+        type: 'object',
+        properties: { pet: { $ref: '#/components/schemas/ClosedPet' }, dogs: { type: 'array', items: { $ref: '#/components/schemas/ClosedDog' } } },
+      },
       Box: {
         type: 'object',
         required: ['size'],
@@ -82,10 +88,11 @@ const spec = loadSpec({
   },
 });
 
-const errorsFor = (schemaName: string, value: unknown) => {
-  const validate = spec.compile(spec.document.components?.schemas[schemaName]);
+const errorsFor = (schemaName: string, value: unknown, strict = false) => {
+  const schema = spec.document.components?.schemas[schemaName];
+  const validate = spec.compile(schema);
   validate(value);
-  return formatAjvErrors(spec, validate.errors ?? []);
+  return formatAjvErrors(spec, validate.errors ?? [], { schema, strict });
 };
 
 describe('formatAjvErrors', () => {
@@ -198,6 +205,29 @@ describe('formatAjvErrors', () => {
         instancePath: '/total',
         message:
           'is not allowed by the schema (additionalProperties: false in an allOf member also rejects the properties of the other members; use strict: true, or unevaluatedProperties: false in OpenAPI 3.1, instead)',
+      },
+    ]);
+  });
+
+  it('gives the allOf hint only where the closed schema is reached through an allOf', () => {
+    const hint =
+      'is not allowed by the schema (additionalProperties: false in an allOf member also rejects the properties of the other members; use strict: true, or unevaluatedProperties: false in OpenAPI 3.1, instead)';
+
+    // ClosedPet is an allOf member of ClosedDog, but here it is used directly.
+    expect(errorsFor('ClosedPet', { name: 'a', extra: 1 })).toEqual([{ instancePath: '/extra', message: 'is not allowed by the schema' }]);
+    expect(errorsFor('ClosedDog', { name: 'a', bark: true })).toEqual([{ instancePath: '/bark', message: hint }]);
+    expect(errorsFor('Kennel', { pet: { extra: 1 }, dogs: [{ bark: true }] })).toEqual([
+      { instancePath: '/pet/extra', message: 'is not allowed by the schema' },
+      { instancePath: '/dogs/0/bark', message: hint },
+    ]);
+  });
+
+  it('does not suggest strict: true in strict mode', () => {
+    expect(errorsFor('ClosedDog', { name: 'a', bark: true }, true)).toEqual([
+      {
+        instancePath: '/bark',
+        message:
+          'is not allowed by the schema (additionalProperties: false in an allOf member also rejects the properties of the other members; strict mode already reports undocumented properties, so leave it out, or use unevaluatedProperties: false in OpenAPI 3.1 instead)',
       },
     ]);
   });

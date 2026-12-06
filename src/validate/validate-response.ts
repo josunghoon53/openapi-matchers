@@ -93,7 +93,7 @@ export function checkValue(
   options: ValidateOptions,
 ): Array<{ instancePath: string; message: string }> {
   const validate = spec.compile(schema as object);
-  const errors = validate(value) ? [] : formatAjvErrors(spec, validate.errors ?? []);
+  const errors = validate(value) ? [] : formatAjvErrors(spec, validate.errors ?? [], { schema, strict: options.strict });
 
   if (options.strict) {
     for (const instancePath of findUndocumentedProperties(spec, schema, value)) {

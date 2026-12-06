@@ -10,12 +10,18 @@ export interface FormattedError {
 
 type Schema = Record<string, any>;
 
+export interface FormatOptions {
+  /** The schema the errors came from, so that a hint can depend on how a schema was reached. */
+  schema?: unknown;
+  strict?: boolean;
+}
+
 /**
  * Turns Ajv errors into one line per problem. For a failed oneOf or anyOf, Ajv reports every
  * branch's errors; this shows only the branch the value was most likely meant to be.
  * The spec must be loaded with Ajv's `verbose` option so that errors carry their schema and data.
  */
-export function formatAjvErrors(spec: Spec, errors: ErrorObject[], prefix = ''): FormattedError[] {
+export function formatAjvErrors(spec: Spec, errors: ErrorObject[], options: FormatOptions = {}, prefix = ''): FormattedError[] {
   const compositions = outermostCompositions(spec, errors);
   // Errors that a failed oneOf/anyOf's branches produce are reported with that composition, so they
   // are left out below. Errors from keywords next to the composition are kept. Each branch error
@@ -27,9 +33,9 @@ export function formatAjvErrors(spec: Spec, errors: ErrorObject[], prefix = ''):
   for (const error of errors) {
     const branchIndex = branchErrors.findIndex((branchError) => isSameError(branchError, error));
     if (compositions.some(({ error: composition }) => composition === error)) {
-      result.push(...formatCompositionError(spec, error, prefix));
+      result.push(...formatCompositionError(spec, error, options, prefix));
     } else if (branchIndex === -1) {
-      result.push(formatError(spec, error, prefix));
+      result.push(formatError(spec, error, options, prefix));
     } else {
       branchErrors.splice(branchIndex, 1);
     }
@@ -75,7 +81,7 @@ function isSameError(a: ErrorObject, b: ErrorObject): boolean {
 }
 
 
-function formatCompositionError(spec: Spec, error: ErrorObject, prefix: string): FormattedError[] {
+function formatCompositionError(spec: Spec, error: ErrorObject, options: FormatOptions, prefix: string): FormattedError[] {
   const instancePath = prefix + error.instancePath;
   const parent = (error.parentSchema ?? {}) as Schema;
   const branches: unknown[] = Array.isArray(parent[error.keyword]) ? parent[error.keyword] : [];
@@ -96,7 +102,7 @@ function formatCompositionError(spec: Spec, error: ErrorObject, prefix: string):
   if (error.keyword === 'anyOf' && branches.length === 2 && nullIndex !== -1 && error.data !== null) {
     const validate = spec.compile(branches[1 - nullIndex] as Schema);
     validate(error.data);
-    return formatAjvErrors(spec, validate.errors ?? [], instancePath);
+    return formatAjvErrors(spec, validate.errors ?? [], options, instancePath);
   }
 
   const index = discriminatorBranch(spec, parent, branches, error.data) ?? closestBranch(spec, branches, error.data);
@@ -108,7 +114,7 @@ function formatCompositionError(spec: Spec, error: ErrorObject, prefix: string):
       instancePath,
       message: `does not match any ${error.keyword} schema; closest is ${branchName(branches[index], error.keyword, index)}`,
     },
-    ...formatAjvErrors(spec, validate.errors ?? [], instancePath),
+    ...formatAjvErrors(spec, validate.errors ?? [], options, instancePath),
   ];
 }
 
@@ -198,7 +204,7 @@ function branchName(branch: unknown, keyword: string, index: number): string {
   return schemaName ? decodeURIComponent(schemaName) : `#${fragment}`;
 }
 
-function formatError(spec: Spec, error: ErrorObject, prefix: string): FormattedError {
+function formatError(spec: Spec, error: ErrorObject, options: FormatOptions, prefix: string): FormattedError {
   const instancePath = prefix + error.instancePath;
   const params = error.params as Record<string, any>;
 
@@ -208,7 +214,9 @@ function formatError(spec: Spec, error: ErrorObject, prefix: string): FormattedE
     case 'additionalProperties':
       return {
         instancePath: `${instancePath}/${escape(params.additionalProperty)}`,
-        message: allOfMembers(spec).has(error.parentSchema) ? `is not allowed by the schema (${ALL_OF_HINT})` : 'is not allowed by the schema',
+        message: appliesThroughAllOf(spec, options.schema, instancePath, error.parentSchema)
+          ? `is not allowed by the schema (${options.strict ? ALL_OF_HINT_STRICT : ALL_OF_HINT})`
+          : 'is not allowed by the schema',
       };
     case 'unevaluatedProperties':
       return { instancePath: `${instancePath}/${escape(params.unevaluatedProperty)}`, message: 'is not allowed by the schema' };
@@ -228,35 +236,67 @@ function formatError(spec: Spec, error: ErrorObject, prefix: string): FormattedE
 // Issue #296: JSON Schema checks each allOf member on its own, so a closed member rejects what the others add.
 const ALL_OF_HINT =
   'additionalProperties: false in an allOf member also rejects the properties of the other members; use strict: true, or unevaluatedProperties: false in OpenAPI 3.1, instead';
+const ALL_OF_HINT_STRICT =
+  'additionalProperties: false in an allOf member also rejects the properties of the other members; strict mode already reports undocumented properties, so leave it out, or use unevaluatedProperties: false in OpenAPI 3.1 instead';
 
-const allOfMembersBySpec = new WeakMap<Spec, Set<unknown>>();
+/**
+ * Whether `target` checks the value at `instancePath` as part of an allOf: an allOf member, a schema
+ * a member refers to, or a branch inside a member. The schema is walked along the path, so a schema
+ * that is an allOf member elsewhere but is used directly here does not count. Ajv's schemaPath cannot
+ * tell this, because it starts again at each $ref.
+ */
+function appliesThroughAllOf(spec: Spec, root: unknown, instancePath: string, target: unknown): boolean {
+  if (root === undefined || target === undefined) return false;
 
-/** Every schema in the spec that is an allOf member, directly or through $refs. */
-function allOfMembers(spec: Spec): Set<unknown> {
-  const cached = allOfMembersBySpec.get(spec);
-  if (cached) return cached;
-
-  const members = new Set<unknown>();
-  const seen = new Set<unknown>();
-  const visit = (node: unknown): void => {
-    if (node === null || typeof node !== 'object' || seen.has(node)) return;
-    seen.add(node);
-    const object = node as Schema;
-    // Follow $refs so that members in other files are found too.
-    if (typeof object.$ref === 'string') visit(spec.resolveRef(object.$ref));
-    for (let member of Array.isArray(object.allOf) ? object.allOf : []) {
-      members.add(member);
-      for (let depth = 0; depth < 32 && typeof member?.$ref === 'string'; depth++) {
-        member = spec.resolveRef(member.$ref);
-        members.add(member);
-      }
-    }
-    for (const value of Object.values(object)) visit(value);
+  const segments = instancePath === '' ? [] : instancePath.slice(1).split('/').map(unescape);
+  const visited = new Set<string>();
+  const ids = new Map<object, number>();
+  const idOf = (object: object) => {
+    if (!ids.has(object)) ids.set(object, ids.size);
+    return ids.get(object)!;
   };
 
-  visit(spec.document);
-  allOfMembersBySpec.set(spec, members);
-  return members;
+  const visit = (schema: unknown, index: number, inAllOf: boolean): boolean => {
+    if (schema === null || typeof schema !== 'object' || Array.isArray(schema)) return false;
+    const key = `${idOf(schema)}:${index}:${inAllOf}`;
+    if (visited.has(key)) return false;
+    visited.add(key);
+
+    if (index === segments.length && inAllOf && schema === target) return true;
+
+    const object = schema as Schema;
+    const here: Array<[unknown, boolean]> = [];
+    if (typeof object.$ref === 'string') here.push([spec.resolveRef(object.$ref), inAllOf]);
+    for (const member of arrayOf(object.allOf)) here.push([member, true]);
+    for (const branch of [...arrayOf(object.oneOf), ...arrayOf(object.anyOf)]) here.push([branch, inAllOf]);
+    for (const conditional of [object.if, object.then, object.else]) here.push([conditional, inAllOf]);
+    for (const dependent of Object.values(isRecord(object.dependentSchemas) ? object.dependentSchemas : {})) here.push([dependent, inAllOf]);
+    if (here.some(([next, nextInAllOf]) => visit(next, index, nextInAllOf))) return true;
+
+    if (index === segments.length) return false;
+    const segment = segments[index]!;
+    const below: unknown[] = [object.additionalProperties, object.items];
+    if (isRecord(object.properties)) below.push(object.properties[segment]);
+    for (const [pattern, value] of Object.entries(isRecord(object.patternProperties) ? object.patternProperties : {})) {
+      if (matches(pattern, segment)) below.push(value);
+    }
+    if (/^\d+$/.test(segment)) below.push(arrayOf(object.prefixItems)[Number(segment)]);
+    return below.some((next) => visit(next, index + 1, false));
+  };
+
+  return visit(root, 0, false);
+}
+
+const arrayOf = (value: unknown): unknown[] => (Array.isArray(value) ? value : []);
+const isRecord = (value: unknown): value is Schema => value !== null && typeof value === 'object' && !Array.isArray(value);
+const unescape = (segment: string) => segment.replace(/~1/g, '/').replace(/~0/g, '~');
+
+function matches(pattern: string, value: string): boolean {
+  try {
+    return new RegExp(pattern, 'u').test(value);
+  } catch {
+    return false;
+  }
 }
 
 function describe(value: unknown): string {
