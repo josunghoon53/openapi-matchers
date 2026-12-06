@@ -20,6 +20,15 @@ describe('convertOpenApi30Schemas', () => {
     expect(convert({ $ref: '#/x', nullable: true })).toEqual({ anyOf: [{ $ref: '#/x' }, { type: 'null' }] });
   });
 
+  it('wraps a nullable schema with a type in anyOf when it also uses allOf, oneOf, anyOf or $ref', () => {
+    expect(convert({ type: 'object', nullable: true, allOf: [{ $ref: '#/Owner' }] })).toEqual({
+      anyOf: [{ type: 'object', allOf: [{ $ref: '#/Owner' }] }, { type: 'null' }],
+    });
+    expect(convert({ type: 'object', nullable: true, $ref: '#/Owner' })).toEqual({
+      anyOf: [{ type: 'object', $ref: '#/Owner' }, { type: 'null' }],
+    });
+  });
+
   it('removes nullable: false', () => {
     expect(convert({ type: 'string', nullable: false })).toEqual({ type: 'string' });
   });

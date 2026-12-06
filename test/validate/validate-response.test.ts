@@ -29,6 +29,20 @@ describe('validateResponse', () => {
     expect(validateResponse(spec, response({ body: { id: 1, name: 'Rex', tag: null } })).ok).toBe(true);
   });
 
+  it('accepts null for a nullable 3.0 object that extends a $ref with allOf', () => {
+    const spec30 = loadSpec({
+      openapi: '3.0.3',
+      paths: { '/x': { get: { responses: { '200': { description: 'ok', content: { 'application/json': { schema: {
+        type: 'object',
+        properties: { owner: { type: 'object', nullable: true, allOf: [{ $ref: '#/components/schemas/Owner' }] } },
+      } } } } } } } },
+      components: { schemas: { Owner: { type: 'object', properties: { name: { type: 'string' } } } } },
+    });
+
+    expect(validateResponse(spec30, response({ url: '/x', body: { owner: null } })).ok).toBe(true);
+    expect(validateResponse(spec30, response({ url: '/x', body: { owner: { name: 'Ann' } } })).ok).toBe(true);
+  });
+
   it('reports body errors with a readable path and the spec location', () => {
     const result = validateResponse(spec, response({ body: { id: 'one', owner: { friend: {} } } }));
 

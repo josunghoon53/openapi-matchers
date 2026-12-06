@@ -73,8 +73,17 @@ function convertExclusive(schema: Record<string, unknown>, exclusiveKey: string,
   }
 }
 
+const COMPOSITION_KEYS = ['allOf', 'oneOf', 'anyOf', '$ref'];
+
 function makeNullable(schema: Record<string, unknown>): void {
   delete schema.nullable;
+
+  // Adding "null" to the type is not enough when another schema is applied too: a referenced
+  // object schema would still reject null. Accept null next to the whole schema instead.
+  if (COMPOSITION_KEYS.some((key) => key in schema)) {
+    wrapInAnyOfNull(schema);
+    return;
+  }
 
   if (Array.isArray(schema.enum) && !schema.enum.includes(null)) {
     schema.enum = [...schema.enum, null];
@@ -90,7 +99,11 @@ function makeNullable(schema: Record<string, unknown>): void {
     return;
   }
 
-  // No type, for example only `$ref` or `allOf`: accept null next to the original schema.
+  // No type: accept null next to the original schema.
+  wrapInAnyOfNull(schema);
+}
+
+function wrapInAnyOfNull(schema: Record<string, unknown>): void {
   const original = { ...schema };
   for (const key of Object.keys(schema)) delete schema[key];
   schema.anyOf = [original, { type: 'null' }];
