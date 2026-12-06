@@ -1,7 +1,7 @@
 import { deref } from '../spec/deref.js';
 import type { JsonObject, OpenApiDocument } from '../types.js';
 
-const HTTP_METHODS = ['get', 'put', 'post', 'delete', 'options', 'head', 'patch', 'trace'];
+export const HTTP_METHODS = ['get', 'put', 'post', 'delete', 'options', 'head', 'patch', 'trace'];
 
 export type OperationLookup =
   | { kind: 'matched'; pathTemplate: string; method: string; operation: JsonObject }
