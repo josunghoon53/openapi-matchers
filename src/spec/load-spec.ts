@@ -24,6 +24,8 @@ export class SpecError extends Error {
  */
 export function loadSpec(source: string | object): Spec {
   const files = new Map<string, unknown>();
+  // Schemas with an `$id`, by that id, so that references into them can be resolved too.
+  const ids = new Map<string, unknown>();
   let rootKey: string;
   let name: string;
 
@@ -32,13 +34,13 @@ export function loadSpec(source: string | object): Spec {
     if (!existsSync(path)) throw new SpecError(`OpenAPI file not found: ${path}`);
     rootKey = pathToFileURL(path).href;
     name = basename(path);
-    loadFiles(rootKey, files);
+    loadFiles(rootKey, files, ids);
   } else {
     rootKey = OBJECT_ROOT_KEY;
     name = 'spec';
     const document = structuredClone(source);
     files.set(rootKey, document);
-    rewriteRefs(document, rootKey, () => {});
+    rewriteRefs(document, { base: rootKey, found: () => {}, ids, inId: false });
   }
 
   const document = files.get(rootKey) as OpenApiDocument;
@@ -61,7 +63,7 @@ export function loadSpec(source: string | object): Spec {
     resolveRef: (ref) => {
       const hash = ref.indexOf('#');
       const file = hash === -1 ? ref : ref.slice(0, hash);
-      return getByPointer(files.get(file), hash === -1 ? '' : ref.slice(hash + 1));
+      return getByPointer(files.get(file) ?? ids.get(file), hash === -1 ? '' : ref.slice(hash + 1));
     },
     compile: (schema) => compileSchema(ajv, schema),
   };
@@ -74,7 +76,7 @@ function compileSchema(ajv: Ajv2020, schema: object): ValidateFunction {
   return (registered as ValidateFunction | undefined) ?? ajv.compile(schema);
 }
 
-function loadFiles(rootKey: string, files: Map<string, unknown>): void {
+function loadFiles(rootKey: string, files: Map<string, unknown>, ids: Map<string, unknown>): void {
   const queue = [rootKey];
 
   while (queue.length > 0) {
@@ -86,9 +88,10 @@ function loadFiles(rootKey: string, files: Map<string, unknown>): void {
 
     const document = parseFile(path);
     files.set(href, document);
-    rewriteRefs(document, href, (file) => {
+    const found = (file: string) => {
       if (!files.has(file)) queue.push(file);
-    });
+    };
+    rewriteRefs(document, { base: href, found, ids, inId: false });
   }
 }
 
@@ -129,13 +132,20 @@ const NAME_MAP_KEYS = new Set([
   'examples',
 ]);
 
-/**
- * Makes every `$ref` absolute, so any schema in the spec can be compiled on its own.
- * Calls `found` with the file part of each reference.
- */
-function rewriteRefs(node: unknown, base: string, found: (file: string) => void, isNameMap = false): void {
+interface RefScope {
+  /** What relative references resolve against: the file, or the `$id` of the enclosing schema. */
+  base: string;
+  /** Called with the file part of each reference to a file. */
+  found: (file: string) => void;
+  ids: Map<string, unknown>;
+  /** Inside a schema with an `$id`, references are URIs for Ajv to resolve, not files to load. */
+  inId: boolean;
+}
+
+/** Makes every `$ref` absolute, so any schema in the spec can be compiled on its own. */
+function rewriteRefs(node: unknown, scope: RefScope, isNameMap = false): void {
   if (Array.isArray(node)) {
-    for (const item of node) rewriteRefs(item, base, found);
+    for (const item of node) rewriteRefs(item, scope);
     return;
   }
 
@@ -145,18 +155,41 @@ function rewriteRefs(node: unknown, base: string, found: (file: string) => void,
 
   const object = node as Record<string, unknown>;
 
+  // JSON Schema resolves references against the nearest `$id`, as Ajv does.
+  if (!isNameMap && typeof object.$id === 'string' && !object.$id.startsWith('#')) {
+    const id = resolveId(object.$id, scope.base);
+    // A relative `$id` in an object spec has no URL to resolve against: leave its references to Ajv.
+    if (id === undefined) return;
+    scope.ids.set(id, object);
+    scope = { ...scope, base: id, inId: true };
+  }
+
   for (const [key, value] of Object.entries(object)) {
     if (isNameMap) {
-      rewriteRefs(value, base, found);
+      rewriteRefs(value, scope);
     } else if (key === '$ref' && typeof value === 'string') {
-      const absolute = absoluteRef(value, base);
-      object[key] = absolute;
-      found(absolute.split('#')[0]!);
+      if (scope.inId) {
+        object[key] = new URL(value, scope.base).href;
+      } else {
+        const absolute = absoluteRef(value, scope.base);
+        object[key] = absolute;
+        scope.found(absolute.split('#')[0]!);
+      }
     } else if (DATA_KEYS.has(key) || (key === 'examples' && Array.isArray(value))) {
       continue;
     } else {
-      rewriteRefs(value, base, found, NAME_MAP_KEYS.has(key));
+      rewriteRefs(value, scope, NAME_MAP_KEYS.has(key));
     }
+  }
+}
+
+function resolveId(id: string, base: string): string | undefined {
+  try {
+    const url = new URL(id, base);
+    url.hash = '';
+    return url.href;
+  } catch {
+    return undefined;
   }
 }
 

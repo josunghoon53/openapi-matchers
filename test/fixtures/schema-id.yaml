@@ -1,0 +1,20 @@
+# A schema with its own $id: a "#..." reference inside it points into that schema, not into this file.
+openapi: 3.1.0
+paths: {}
+components:
+  schemas:
+    Tagged:
+      $id: https://e.com/tagged
+      $defs:
+        Tag:
+          type: string
+          minLength: 2
+      type: object
+      properties:
+        tag:
+          $ref: '#/$defs/Tag'
+    Wrapper:
+      type: object
+      properties:
+        tagged:
+          $ref: '#/components/schemas/Tagged'

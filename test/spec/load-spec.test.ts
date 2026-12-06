@@ -121,4 +121,25 @@ describe('loadSpec', () => {
       expect(() => loadSpec(source)).not.toThrow();
     });
   });
+
+  describe('schemas with their own $id', () => {
+    it('resolves a "#..." reference against the nearest $id, not the file', () => {
+      const spec = loadSpec(fixture('schema-id.yaml'));
+      const tagged = spec.document.components?.schemas.Tagged;
+
+      expect(tagged.properties.tag.$ref).toBe('https://e.com/tagged#/$defs/Tag');
+      expect(spec.compile(tagged)({ tag: 'ab' })).toBe(true);
+      expect(spec.compile(tagged)({ tag: 'a' })).toBe(false);
+    });
+
+    it('compiles a part of such a schema, and a schema that refers to it', () => {
+      const spec = loadSpec(fixture('schema-id.yaml'));
+      const schemas = spec.document.components?.schemas;
+
+      expect(spec.compile(schemas.Tagged.properties.tag)('a')).toBe(false);
+      expect(spec.resolveRef(schemas.Tagged.properties.tag.$ref)).toEqual({ type: 'string', minLength: 2 });
+      expect(spec.compile(schemas.Wrapper)({ tagged: { tag: 'a' } })).toBe(false);
+      expect(spec.compile(schemas.Wrapper)({ tagged: { tag: 'ab' } })).toBe(true);
+    });
+  });
 });
