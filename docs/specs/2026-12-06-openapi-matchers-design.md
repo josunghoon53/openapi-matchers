@@ -1,0 +1,230 @@
+# openapi-matchers 설계 (v0.1)
+
+작성일: 2026-12-06
+
+## 1. 목표
+
+테스트에서 실제 HTTP 응답이 OpenAPI 문서와 맞는지 검증하는 Vitest/Jest 매처 라이브러리.
+`jest-openapi`(OpenAPIValidators)의 후계자를 목표로 한다.
+
+### 왜 만드는가
+
+- `jest-openapi`는 2023-03 이후 커밋이 없지만, 월간 다운로드는 1년 사이 14.1만에서 57.6만으로 늘었다(2025-11 → 2026-11, npm API).
+- `toSatisfyApiSpec`을 쓰는 코드는 GitHub에 434곳 있고, 표본 저장소의 76%가 2026년에도 활동 중이다.
+- 원본 저장소에는 유지보수 요청(#304, #307), OpenAPI 3.1 미지원(#305), 오래된 버그 다수가 열려 있다.
+- 원본을 그대로 대체할 수 있으면서 유지되는 도구가 없다.
+
+### 성공 기준
+
+1. `jest-openapi` 사용자는 import 한 줄만 바꾸면 옮겨 올 수 있다.
+2. OpenAPI 3.0과 3.1을 모두 지원한다.
+3. 원본의 열린 버그 이슈 11개를 재현 테스트로 만들고 모두 통과한다.
+4. 엄격 모드와 커버리지 보고처럼 원본 사용자가 요청한 기능을 제공한다.
+
+## 2. 범위
+
+### v0.1에 포함
+
+- Vitest와 Jest 매처: `toSatisfyApiSpec`, `toSatisfySchemaInApiSpec`
+- OpenAPI 3.0, 3.1
+- 응답 어댑터: supertest, axios, fetch(`fromFetch` 헬퍼), Playwright `APIResponse`
+- 엄격 모드: 문서에 없는 응답 필드를 실패로 처리
+- 커버리지 보고: 테스트되지 않은 (경로, 메서드, 상태 코드)
+- 러너 없이 쓰는 함수 `validateResponse()`
+
+### v0.1에서 제외 (이후 버전)
+
+| 기능 | 계획 |
+|---|---|
+| NestJS 연동 (`@nestjs/swagger` 문서 자동 로딩, 응답 예시 기록) | v0.2 |
+| 모든 응답 자동 검증 (원본 #237) | v0.2 |
+| 응답 헤더 검증 (원본 #205) | v0.2 |
+| 요청 검증 | 미정 |
+| OpenAPI 2.0 (Swagger 2) | 지원하지 않음 |
+
+## 3. 패키지 구조
+
+패키지 하나에 진입점을 나눈다.
+
+```
+openapi-matchers            핵심 엔진 (러너와 무관)
+openapi-matchers/vitest     Vitest 매처 등록, setupOpenApi
+openapi-matchers/vitest/global   Vitest globalSetup (커버리지 집계)
+openapi-matchers/jest       Jest 매처 등록, setupOpenApi, 원본 호환 기본 내보내기
+openapi-matchers/jest/teardown   Jest globalTeardown (커버리지 집계)
+```
+
+ESM과 CJS를 모두 내보낸다(원본 #265).
+
+## 4. 핵심 엔진 모듈
+
+각 모듈은 하나의 역할만 맡고, 따로 테스트할 수 있어야 한다.
+
+| 모듈 | 입력 → 출력 | 해결하는 원본 이슈 |
+|---|---|---|
+| ① 스펙 로더 | 경로, URL, 객체 → 해석된 스펙 + 버전 | #216, #305 |
+| ② 스키마 변환기 | OpenAPI 스키마 → JSON Schema 2020-12 | #240, #296, #298 |
+| ③ 경로 매처 | (메서드, URL) → operation + 경로 템플릿 | #229, #247, #286, #301 |
+| ④ 응답 어댑터 | 클라이언트 응답 객체 → 공통 응답 | #251, #300 |
+| ⑤ 응답 검증기 | operation + 공통 응답 → 검증 결과 | #226, #257, #275, #277, #288, #299 |
+| ⑥ 커버리지 수집기 | 검증 기록 → 보고서 | #260 |
+
+### ① 스펙 로더
+- YAML과 JSON 파일, URL, 객체를 받는다.
+- 내부 `$ref`와 외부 파일 `$ref`를 모두 해석한다. 순환 참조는 그대로 유지한다.
+- `openapi` 필드로 3.0과 3.1을 구분한다. 2.0이나 알 수 없는 버전은 설정 단계에서 오류를 낸다.
+
+### ② 스키마 변환기
+- 3.1 스키마는 JSON Schema 2020-12이므로 거의 그대로 쓴다.
+- 3.0 스키마는 2020-12로 바꾼다. `nullable: true`는 `type`에 `"null"`을 더하고, boolean 형식의 `exclusiveMinimum`/`exclusiveMaximum`은 숫자 형식으로 바꾸고, `example`은 무시한다.
+- 엄격 모드에서는 객체 스키마에 `unevaluatedProperties: false`를 넣는다.
+  `additionalProperties: false`는 `allOf`와 함께 쓰면 정상 필드까지 거부하므로 쓰지 않는다.
+  사용자가 직접 `additionalProperties`를 지정한 스키마는 그대로 둔다.
+- 검증 엔진은 Ajv(2020-12 모드)와 `ajv-formats`를 쓴다. 컴파일한 검증 함수는 스키마별로 캐시한다.
+
+### ③ 경로 매처
+- 요청 URL에서 `servers`의 base path를 뗀다. 상대 경로 서버(#247)도 처리한다.
+- 후보가 여럿이면 고정 세그먼트가 많은 경로를 우선한다(`/users/me` > `/users/{id}`).
+- 고정 세그먼트 수가 같으면 스펙에 먼저 나온 경로를 고른다.
+- 경로 파라미터가 아닌 `:` 같은 문자도 그대로 비교한다(#286).
+- 경로는 맞는데 메서드가 없으면 "메서드 없음" 오류를 낸다.
+
+### ④ 응답 어댑터
+공통 응답 형태:
+```ts
+interface NormalizedResponse {
+  method: string;      // 대문자
+  url: string;         // 경로 + 쿼리
+  status: number;
+  headers: Record<string, string>;  // 소문자 키
+  body: unknown;       // JSON이면 파싱한 값, 아니면 문자열 또는 undefined
+}
+```
+- 지원 대상: supertest, axios, Playwright `APIResponse`, `fromFetch()`로 감싼 fetch `Response`.
+- 어댑터는 응답 객체의 모양으로 종류를 판별한다.
+- 판별할 수 없으면 지원 목록과 `fromFetch` 사용법을 담은 오류를 낸다.
+- `fromFetch(res)`는 비동기 함수다. 본문을 읽어 `NormalizedResponse`를 만든다. 요청 메서드는 `fromFetch(res, { method })`로 받고, 없으면 GET으로 본다.
+
+### ⑤ 응답 검증기
+1. 상태 코드 정의를 고른다. 정확한 코드(`404`)를 먼저 찾고, 없으면 범위(`4XX`), 그다음 `default` 순서로 찾는다(#226). 모두 없으면 "문서에 없는 상태 코드" 오류를 낸다. 이 검사는 엄격 모드와 상관없이 항상 한다.
+2. content-type을 고른다. 정확한 타입을 먼저 찾고, 없으면 `application/*`, 그다음 `*/*` 순서로 찾는다(#288). 응답에 정의된 타입이 하나뿐이면 그것을 쓴다.
+3. 정의에 본문이 없는데 응답 본문이 비어 있으면 통과한다(#299).
+4. 본문을 Ajv로 검증한다. JSON이 아닌 본문은 `type: string` 스키마만 검증한다(`format: binary` 오탐 #275).
+5. 오류를 사람이 읽을 수 있는 형태로 정리한다(6절).
+
+### ⑥ 커버리지 수집기
+- 단위는 (경로 템플릿, 메서드, 상태 코드)다. `default`와 `NXX`는 그 키 그대로 하나의 항목으로 센다.
+- Vitest와 Jest는 테스트 파일을 여러 워커에서 실행한다. 그래서 각 워커는 검증 기록을 임시 디렉터리에 JSON으로 쓰고, `globalSetup` 정리 단계(Vitest)나 `globalTeardown`(Jest)이 이를 합쳐 보고한다.
+- 출력은 콘솔 요약과 `openapi-coverage.json`이다.
+- `ignorePaths`에 있는 경로는 검증과 커버리지 모두에서 뺀다.
+
+## 5. 사용법 API
+
+### 원본 호환
+```ts
+import jestOpenAPI from 'openapi-matchers/jest';
+
+jestOpenAPI(path.resolve('openapi.yaml'));   // 절대 경로 또는 객체
+
+expect(res).toSatisfyApiSpec();
+expect(user).toSatisfySchemaInApiSpec('User');
+```
+- 매처 이름, 인자, 통과/실패 기준은 원본과 같다.
+- 실패 메시지 문구는 원본과 같지 않아도 된다.
+
+### 권장 설정
+```ts
+// vitest.config.ts
+test: {
+  setupFiles: ['./test/openapi.setup.ts'],
+  globalSetup: ['openapi-matchers/vitest/global'],
+}
+
+// test/openapi.setup.ts
+import { setupOpenApi } from 'openapi-matchers/vitest';
+
+setupOpenApi({
+  spec: './openapi.yaml',
+  strict: true,
+  coverage: true,
+});
+```
+Jest도 `openapi-matchers/jest`에서 같은 `setupOpenApi`를 쓴다. `globalTeardown`에는 `openapi-matchers/jest/teardown`을 등록한다.
+
+### 옵션
+| 옵션 | 타입 | 기본값 | 의미 |
+|---|---|---|---|
+| `spec` | `string \| object` | (필수) | 스펙 경로, URL, 객체 |
+| `strict` | `boolean` | `false` | 문서에 없는 응답 필드를 실패로 처리 |
+| `coverage` | `boolean \| { failOnUncovered?: boolean; output?: string }` | `false` | 커버리지 보고. `failOnUncovered`면 미검증 항목이 있을 때 실패. `output` 기본값은 `openapi-coverage.json` |
+| `ignorePaths` | `(string \| RegExp)[]` | `[]` | 검증과 커버리지에서 뺄 경로 |
+
+`setupOpenApi`에서 상대 경로는 프로세스 작업 디렉터리 기준으로 해석한다.
+
+### 호출별 옵션
+```ts
+expect(res).toSatisfyApiSpec({ strict: false });
+```
+
+### 러너 없이 쓰기
+```ts
+import { loadSpec, validateResponse } from 'openapi-matchers';
+
+const spec = await loadSpec('./openapi.yaml');
+const result = validateResponse(spec, res, { strict: true });
+// { ok: boolean; errors: ValidationError[] }
+
+interface ValidationError {
+  kind: 'path' | 'method' | 'status' | 'content-type' | 'body';
+  instancePath: string;   // 예: "$.name"
+  message: string;
+  specPointer: string;    // 예: "openapi.yaml#/paths/~1users~1{id}/get/responses/200"
+}
+```
+
+### TypeScript 타입
+Vitest의 `Assertion`과 Jest의 `Matchers` 인터페이스를 확장해 자동완성을 제공한다.
+
+## 6. 오류 메시지
+
+```
+✗ GET /users/1 → 200 응답이 스펙과 다릅니다
+
+  $.name       필수 필드인데 없음
+  $.age        number여야 하는데 "20"(string)
+  $.password   문서에 없는 필드 (strict)
+
+  스펙 위치: openapi.yaml#/paths/~1users~1{id}/get/responses/200
+```
+
+| 상황 | 메시지 내용 |
+|---|---|
+| 스펙에 없는 경로 | 경로와 함께 가장 비슷한 경로 템플릿 하나 제안 |
+| 메서드 없음 | 해당 경로에 문서화된 메서드 목록 |
+| 문서에 없는 상태 코드 | 문서화된 상태 코드 목록 |
+| 문서에 없는 content-type | 문서화된 content-type 목록 |
+| 알 수 없는 응답 객체 | 지원 클라이언트 목록과 `fromFetch` 사용법 |
+| 스펙 오류 | 설정 단계에서 실패. 파일 없음, 깨진 `$ref`, 미지원 버전을 구분 |
+
+`oneOf`/`anyOf` 오류 정리:
+- `discriminator`가 있으면 해당 분기의 오류만 보여 준다.
+- 없으면 오류가 가장 적은 분기를 "가장 가까운 후보"로 보여 준다(#257).
+
+## 7. 테스트 전략
+
+| 층 | 내용 |
+|---|---|
+| 모듈 단위 | 4절의 모듈 6개를 각각 Vitest로 테스트 |
+| 원본 이슈 회귀 | #216, #226, #229, #240, #247, #257, #275, #277, #286, #288, #296을 각각 재현 테스트로 작성 |
+| 호환성 | 원본 저장소 테스트 케이스를 옮겨 같은 통과/실패 결과 확인. MIT 출처와 라이선스 문구 유지 |
+| 실제 연동 | Express + supertest, axios, fetch, Playwright를 Vitest와 Jest 양쪽에서 실행. `@nestjs/swagger` 문서를 쓰는 Nest 예제 포함 |
+| 실전 스펙 | 공개된 대형 OpenAPI 스펙 몇 개를 로딩하고 검증해 오류 없이 동작하는지 확인 |
+| CI | 지원 중인 Node LTS 버전들 × Jest·Vitest 최신 메이저 버전들 |
+
+README에는 회귀 테스트로 해결한 원본 이슈 목록을 링크와 함께 적는다.
+
+## 8. 라이선스와 출처
+
+- 라이선스는 MIT다.
+- 원본(OpenAPIValidators, MIT)에서 옮긴 테스트 케이스나 코드에는 원본 저작권 문구를 남기고, `NOTICE`에 출처를 적는다.
+- 매처 이름(`toSatisfyApiSpec`, `toSatisfySchemaInApiSpec`)은 호환을 위해 같은 이름을 쓴다.
