@@ -40,4 +40,11 @@ describe('specIdentity', () => {
     expect(specIdentity(loadSpec(document('a')))).toBe(specIdentity(loadSpec(document('a'))));
     expect(specIdentity(loadSpec(document('a')))).not.toBe(specIdentity(loadSpec(document('b'))));
   });
+
+  it('does not depend on the order of keys in an object spec', () => {
+    const a = { openapi: '3.1.0', info: { title: 'a', version: '1' }, paths: {} };
+    const b = { paths: {}, info: { version: '1', title: 'a' }, openapi: '3.1.0' };
+
+    expect(specIdentity(loadSpec(a))).toBe(specIdentity(loadSpec(b)));
+  });
 });

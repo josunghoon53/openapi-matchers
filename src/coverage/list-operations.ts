@@ -41,5 +41,14 @@ export const coverageKey = (item: CoverageItem) => `${item.method} ${item.path} 
  */
 export function specIdentity(spec: Spec): string {
   if (spec.rootKey.startsWith('file:')) return spec.rootKey;
-  return `sha256:${createHash('sha256').update(JSON.stringify(spec.document)).digest('hex')}`;
+  return `sha256:${createHash('sha256').update(canonicalJson(spec.document)).digest('hex')}`;
+}
+
+/** JSON with object keys sorted, so the same document gives the same text whatever its key order. */
+function canonicalJson(value: unknown): string {
+  return JSON.stringify(value, (_key, item: unknown) =>
+    item !== null && typeof item === 'object' && !Array.isArray(item)
+      ? Object.fromEntries(Object.entries(item).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)))
+      : item,
+  );
 }
