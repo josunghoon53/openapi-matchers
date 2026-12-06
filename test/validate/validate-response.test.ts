@@ -25,6 +25,13 @@ describe('validateResponse', () => {
     });
   });
 
+  it('checks a response schema that refers to a schema in another file (issue #216)', () => {
+    expect(validateResponse(spec, response({ body: { id: 1, name: 'Rex', owner: { name: 'Kim' } } })).ok).toBe(true);
+    expect(validateResponse(spec, response({ body: { id: 1, name: 'Rex', owner: {} } })).errors).toMatchObject([
+      { kind: 'body', instancePath: '$.owner.name', message: 'is required but missing' },
+    ]);
+  });
+
   it('accepts null for a nullable 3.0 property (issue #240)', () => {
     expect(validateResponse(spec, response({ body: { id: 1, name: 'Rex', tag: null } })).ok).toBe(true);
   });
