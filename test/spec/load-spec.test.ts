@@ -291,6 +291,69 @@ describe('loadSpec', () => {
     });
   });
 
+  describe('OpenAPI 3.0 keywords left in a 3.1 document', () => {
+    // OpenAI's 3.1 spec has `allOf: [{ $ref }, { nullable: true }]` and `{ $ref, nullable: true }`.
+    // Ajv already let null through `type: string, nullable: true`, but threw on the other forms.
+    const load = (schema: object) => {
+      const spec = loadSpec({ openapi: '3.1.0', components: { schemas: { S: schema } } });
+      return spec.compile(spec.document.components?.schemas.S);
+    };
+
+    it('compiles nullable without a type, and lets null through as in 3.0', () => {
+      const validate = load({ nullable: true, allOf: [{ type: 'string' }] });
+
+      expect(validate('a')).toBe(true);
+      expect(validate(null)).toBe(true);
+      expect(validate(1)).toBe(false);
+    });
+
+    it('keeps nullable with a type as it was', () => {
+      const validate = load({ type: 'string', nullable: true });
+
+      expect(validate(null)).toBe(true);
+      expect(validate(1)).toBe(false);
+    });
+
+    it('compiles nullable: false next to type "null"', () => {
+      expect(load({ type: 'null', nullable: false })(null)).toBe(true);
+    });
+
+    it('compiles a boolean exclusiveMinimum as in 3.0', () => {
+      const validate = load({ type: 'number', minimum: 1, exclusiveMinimum: true });
+
+      expect(validate(1)).toBe(false);
+      expect(validate(1.5)).toBe(true);
+    });
+  });
+
+  describe('pattern dialect', () => {
+    // DigitalOcean's public API writes this pattern. "\:" is a valid escape in the ECMA-262 5.1
+    // dialect that OpenAPI 3.0 names, but not with the "u" flag.
+    const pattern = '^[a-zA-Z0-9_\\-\\:]+$';
+
+    it('compiles a 3.0 pattern that is valid in ECMA-262 5.1 but not in unicode mode', () => {
+      const spec = loadSpec({
+        openapi: '3.0.3',
+        paths: {},
+        components: { schemas: { Tag: { type: 'string', pattern }, Map: { type: 'object', patternProperties: { [pattern]: { type: 'integer' } } } } },
+      });
+      const tag = spec.compile(spec.document.components?.schemas.Tag);
+      const map = spec.compile(spec.document.components?.schemas.Map);
+
+      expect(tag('env:prod')).toBe(true);
+      expect(tag('env prod')).toBe(false);
+      expect(map({ 'a:b': 1 })).toBe(true);
+      expect(map({ 'a:b': 'one' })).toBe(false);
+    });
+
+    it('keeps unicode patterns in 3.1, where the dialect is the one of JSON Schema', () => {
+      const spec = loadSpec({ openapi: '3.1.0', components: { schemas: { Letters: { type: 'string', pattern: '^\\p{L}+$' } } } });
+
+      expect(spec.compile(spec.document.components?.schemas.Letters)('héllo')).toBe(true);
+      expect(spec.compile(spec.document.components?.schemas.Letters)('h3llo')).toBe(false);
+    });
+  });
+
   it('ignores unknown formats quietly and still checks known ones', () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     const log = vi.spyOn(console, 'log').mockImplementation(() => {});

@@ -135,6 +135,31 @@ keys (it fails because it has no `paths`).
   of `''` or an empty Buffer counts as no body, as it does for supertest and axios, so it fails
   against a response that documents a body.
 
+## Examples
+
+Small projects to copy from. Each one has checks that pass and checks that catch a response that
+breaks the spec (`.not.toSatisfyApiSpec()` and the failure message).
+
+- [examples/express](examples/express): an Express app checked with supertest, axios, fetch
+  (`fromFetch`) and Playwright's API client (`fromPlaywright`), under Vitest (`vitest/`) and Jest
+  (`jest/`). Playwright uses `request.newContext()` from `playwright-core`, which sends plain HTTP
+  requests, so no browser is downloaded.
+- [examples/nest](examples/nest): a NestJS app. The spec is the document `@nestjs/swagger` builds from
+  the decorators (`SwaggerModule.createDocument`), passed to `setupOpenApi({ spec })` as an object.
+  It runs on Vitest with SWC, the setup NestJS 12 recommends. NestJS 12 packages are ESM only, and Jest
+  loads them only on Node.js 24.9 or later.
+
+With NestJS, keep in mind:
+
+- An endpoint without a response decorator, such as `@ApiOkResponse({ type: PetDto })`, is documented
+  without a body, so its body is not checked. `strict` fails on it.
+- Express sends a returned string as `text/html`, while `@ApiOkResponse({ type: String })` documents
+  `application/json`, so the check fails. Add `@Header('Content-Type', 'text/plain')` and
+  `@ApiProduces('text/plain')`.
+- Build the document from an app set up like the real one: a global prefix or versioning changes the paths.
+
+The examples run against the packed package with `npm run test:examples`.
+
 ## Options
 
 ```ts
@@ -207,7 +232,46 @@ Not tested:
 ```
 
 A response counts as tested once a check reaches its documented status code, whether the check
-passes or not. Coverage is meant for single runs such as `vitest run`; watch mode is not supported yet.
+passes or not.
+
+If a Vitest run is cancelled before all tests ran (Ctrl+C in the terminal, `--bail`), no report
+is written and `failOnUncovered` does not apply; a line says why. A report from an earlier run
+stays as it was. Jest does not tell the global teardown that a run stopped early (`--bail`, or a
+watch run cut short by a new change), so there the report covers the tests that finished.
+
+When the process is stopped (Ctrl+C, `SIGINT`, `SIGTERM`) or crashes, the temporary directory the
+workers write to is removed. `SIGKILL` cannot be caught and leaves it in the system temp directory.
+
+### Watch mode
+
+Each run in watch mode reports only the tests that ran in it. When a change reruns one test file,
+the summary and `openapi-coverage.json` cover that file, and the summary says how many test files
+ran. Results from earlier runs are not added in: they may come from tests that have since changed
+or been deleted, so a total built from them could count responses that no test checks any more.
+Vitest's own code coverage also starts over on each rerun by default (`coverage.cleanOnRerun`).
+Run every test (`a` in the watch prompt) for the full picture.
+
+`failOnUncovered` applies to single runs only. In watch mode the summary prints the number of
+untested responses instead of failing, so the watcher keeps running.
+
+Vitest runs the global setup once for the whole watch session and its teardown only on exit, so
+watch mode needs a reporter to see each run end. Add it next to the default reporter:
+
+```ts
+// vitest.config.ts
+test: {
+  setupFiles: ['./test/openapi.setup.ts'],
+  globalSetup: ['openapi-matchers/vitest/global'],
+  reporters: ['default', 'openapi-matchers/vitest/reporter'],
+}
+```
+
+Without it, watch mode prints a hint and no coverage. Reporters given on the command line
+(`--reporter`) replace the ones in the config, so add it there too. `vitest run` reports from the
+global teardown and does not need the reporter.
+
+Jest runs the global setup and teardown for every run in `--watch` and `--watchAll`, so nothing
+else is needed.
 
 ## Without a test runner
 

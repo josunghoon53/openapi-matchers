@@ -51,6 +51,7 @@
 openapi-matchers            핵심 엔진 (러너와 무관)
 openapi-matchers/vitest     Vitest 매처 등록, setupOpenApi
 openapi-matchers/vitest/global   Vitest globalSetup (커버리지 집계)
+openapi-matchers/vitest/reporter Vitest reporter (watch 모드에서 실행마다 커버리지 보고)
 openapi-matchers/jest       Jest 매처 등록, setupOpenApi, 원본 호환 기본 내보내기
 openapi-matchers/jest/global-setup     Jest globalSetup (커버리지 디렉터리 준비)
 openapi-matchers/jest/global-teardown  Jest globalTeardown (커버리지 집계)
@@ -87,11 +88,13 @@ ESM과 CJS를 모두 내보낸다(원본 #265). 빌드는 tsdown이 하고, 진�
 ### ② 스키마 변환기
 - 3.1 스키마는 JSON Schema 2020-12이므로 거의 그대로 쓴다.
 - 3.0 스키마는 2020-12로 바꾼다. `nullable: true`는 `type`에 `"null"`을 더하고, boolean 형식의 `exclusiveMinimum`/`exclusiveMaximum`은 숫자 형식으로 바꾸고, `example`은 무시한다.
+- 3.0에서 옮겨 온 3.1 문서에 남은 `nullable`과 boolean `exclusiveMinimum`/`exclusiveMaximum`도 3.0과 같은 뜻으로 바꾼다. JSON Schema 키워드가 아니고, 그대로 두면 Ajv가 대부분의 형태(`type` 없는 `nullable` 등)에서 컴파일 오류를 낸다(OpenAI 스펙). `type`과 함께 쓴 `nullable`은 Ajv도 이미 null을 허용했으므로 결과가 같다.
 - 엄격 모드는 스키마를 바꾸지 않고, 검증 뒤에 데이터를 순회하며 문서에 없는 필드를 찾는다.
   `allOf` 멤버의 필드는 모두 문서화된 것으로 보고, `oneOf`/`anyOf`는 값이 맞는 분기의 필드만 문서화된 것으로 본다.
   `unevaluatedProperties: false`를 넣는 방식은 쓰지 않는다. 공유 컴포넌트에 넣으면 그 컴포넌트를 `allOf`로 확장한 모든 스키마가 확장 필드를 거부하기 때문이다.
   `additionalProperties`나 `patternProperties`가 있거나 `properties`가 없는 객체는 자유 형식으로 보고 검사하지 않는다.
 - 검증 엔진은 Ajv(2020-12 모드)와 `ajv-formats`를 쓴다. 컴파일한 검증 함수는 스키마별로 캐시한다.
+- `pattern`과 `patternProperties`는 3.0에서 u 플래그 없이 컴파일한다. 3.0이 따르는 ECMA-262 5.1 정규식은 `\:` 같은 이스케이프를 허용하지만 u 플래그는 거부한다(DigitalOcean 스펙). 3.1은 Ajv 기본값(u 플래그)을 따른다.
 
 ### ③ 경로 매처
 - 요청 URL에서 `servers`의 base path를 뗀다. 상대 경로 서버(#247)도 처리한다.
@@ -126,6 +129,8 @@ interface NormalizedResponse {
 ### ⑥ 커버리지 수집기
 - 단위는 (경로 템플릿, 메서드, 상태 코드)다. `default`와 `NXX`는 그 키 그대로 하나의 항목으로 센다.
 - Vitest와 Jest는 테스트 파일을 여러 워커에서 실행한다. 그래서 전역 setup이 임시 디렉터리를 만들어 환경 변수 `OPENAPI_MATCHERS_COVERAGE_DIR`로 워커에 넘긴다. 각 워커는 문서화된 응답 목록과 자기가 검증한 응답을 그 디렉터리에 JSON으로 쓰고, `globalSetup` 정리 단계(Vitest)나 `globalTeardown`(Jest)이 이를 합쳐 보고한다. teardown은 스펙을 다시 읽지 않는다.
+- watch 모드에서는 실행마다 그 실행에서 돈 테스트만 보고한다. 이전 실행의 기록은 바뀌었거나 지워진 테스트의 것일 수 있어 더하지 않는다. Vitest는 전역 setup을 watch 세션에 한 번 돌리고 정리 단계는 종료할 때만 돌리므로, 실행이 끝난 시점은 reporter(`openapi-matchers/vitest/reporter`)만 알 수 있다. reporter가 실행마다 보고하고 워커 파일을 지운다. Jest는 watch 실행마다 globalSetup/globalTeardown을 돌리므로 따로 할 일이 없다. watch 모드에서 `failOnUncovered`는 실패시키지 않고 개수만 알린다.
+- 중간에 취소된 Vitest 실행(Ctrl+C, `--bail`)은 보고서를 쓰지 않는다. 프로세스가 신호(`SIGINT`, `SIGTERM`, `SIGHUP`)나 크래시로 끝나도 임시 디렉터리는 지운다. 러너가 처리하는 신호는 러너의 `process.exit`에 맡기고 `exit` 이벤트에서 지우며, 아무도 처리하지 않는 신호는 지운 뒤 같은 신호를 다시 보내 원래처럼 끝나게 한다.
 - `coverage`를 켰는데 전역 setup이 없으면 `setupOpenApi`가 바로 실패하고, 추가할 설정을 알려 준다.
 - 출력은 콘솔 요약과 `openapi-coverage.json`이다. JSON은 `{ specs: [{ spec, total, covered, uncovered }] }` 형태다. 스펙은 파일 URL(객체 스펙은 문서의 해시)로 구분해 합치고, `spec`에는 표시용 이름만 쓴다. 그래서 다른 폴더의 같은 이름 파일은 따로 보고된다. 각 `output` 파일에는 그 파일을 지정한 워커의 스펙 보고만 쓴다.
 - `ignorePaths`에 있는 경로는 검증과 커버리지 모두에서 뺀다. 무시한 응답은 매처를 통과한다. 판정은 두 가지다. (1) 항목이 경로 템플릿(`/pets/{petId}`) 그대로에 맞거나, 요청이 거쳐 온 `servers` 기본 경로를 앞에 붙인 템플릿(`/v1/pets/{petId}`)에 맞으면 그 요청을 템플릿째 무시한다. 문서에 없는 메서드나 상태 코드여도 통과한다. 템플릿 그대로에 맞거나 모든 기본 경로를 붙인 형태에 다 맞으면, 그 템플릿의 문서화된 응답은 테스트가 호출하지 않아도 처음부터 보고서에서 빠진다. 서버가 여럿일 때 한 기본 경로만 무시하면(`/v2/pets`) 다른 기본 경로(`/v1/pets`)는 그대로 검증하고 보고한다. (2) 항목이 요청 경로에 맞으면 그 요청만 무시한다. 요청 경로는 끝의 `/`를 떼고, 기본 경로가 있으면 뗀 경로로도 비교한다(`/health`는 `/health/`, `/v1/health`에도 맞는다). 이때는 실제로 무시된 응답(템플릿, 메서드, 상태 키)만 워커 파일의 `ignored`에 적고, 병합할 때 어느 워커도 검증하지 않은 경우에만 보고서에서 뺀다. 문자열은 끝의 `/`를 뗀 뒤 같을 때, 정규식은 위 형태 중 하나에 맞을 때 맞는다고 본다.
@@ -233,7 +238,7 @@ Vitest의 `Assertion`과 Jest의 `Matchers` 인터페이스를 확장해 자동�
 | 원본 이슈 회귀 | #216, #226, #229, #240, #247, #257, #275, #277, #286, #288, #296을 각각 재현 테스트로 작성 |
 | 호환성 | 원본 저장소 테스트 케이스를 옮겨 같은 통과/실패 결과 확인(`test/compat`). OpenAPI 2와 `request-promise` 케이스는 제외. MIT 출처와 라이선스 문구 유지 |
 | 실제 연동 | Express + supertest, axios, fetch, Playwright를 Vitest와 Jest 양쪽에서 실행. `@nestjs/swagger` 문서를 쓰는 Nest 예제 포함 |
-| 실전 스펙 | 공개된 대형 OpenAPI 스펙 몇 개를 로딩하고 검증해 오류 없이 동작하는지 확인 |
+| 실전 스펙 | 공개 스펙 5개(GitHub 3.0·3.1, Stripe, OpenAI, DigitalOcean 여러 파일)를 커밋과 SHA-256으로 고정해 테스트 때 내려받는다(`npm run test:specs`, `test/real-specs/`). 불러오기, 모든 응답·컴포넌트 스키마 컴파일, 문서의 예시 검증, 틀린 본문 거부를 확인하고 시간과 힙을 보고한다. 스펙 자체의 버그는 `known-issues.ts`에 이유와 함께 적는다 |
 | 패키지 | `npm pack`으로 묶은 패키지를 Vitest·Jest 사용자 프로젝트에 설치해 매처, 커버리지, `failOnUncovered`, `injectGlobals: false`, `skipLibCheck: false` 타입 검사를 확인(`npm run test:package`) |
 | CI | Node 22·24·26 단위 테스트 × Jest 29·30 패키지 검사 |
 

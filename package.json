@@ -15,6 +15,9 @@
       "vitest/global": [
         "./dist/vitest/global.d.cts"
       ],
+      "vitest/reporter": [
+        "./dist/vitest/reporter.d.cts"
+      ],
       "jest": [
         "./dist/jest/index.d.cts"
       ],
@@ -55,6 +58,16 @@
       "require": {
         "types": "./dist/vitest/global.d.cts",
         "default": "./dist/vitest/global.cjs"
+      }
+    },
+    "./vitest/reporter": {
+      "import": {
+        "types": "./dist/vitest/reporter.d.mts",
+        "default": "./dist/vitest/reporter.mjs"
+      },
+      "require": {
+        "types": "./dist/vitest/reporter.d.cts",
+        "default": "./dist/vitest/reporter.cjs"
       }
     },
     "./jest": {
@@ -100,6 +113,8 @@
     "build": "tsdown",
     "test": "vitest run",
     "test:package": "node e2e/run.mjs",
+    "test:examples": "node e2e/run.mjs examples",
+    "test:specs": "vitest run --config test/real-specs/vitest.config.ts",
     "typecheck": "tsc -p .",
     "lint:package": "npm run build && publint && attw --pack .",
     "prepack": "npm run build"
