@@ -24,4 +24,15 @@ describe('validateSchema', () => {
   it('throws for an unknown schema name', () => {
     expect(() => validateSchema(spec, {}, 'Nope')).toThrow('Schema "Nope" is not in components.schemas of petstore-30.yaml. Available schemas: Pet, Error');
   });
+  it('checks a 3.1 component schema that has its own $id', () => {
+    const spec31 = loadSpec({
+      openapi: '3.1.0',
+      paths: {},
+      components: { schemas: { Pet: { $id: 'https://example.com/pet', type: 'object', required: ['id'], properties: { id: { type: 'integer' } } } } },
+    });
+
+    expect(validateSchema(spec31, { id: 1 }, 'Pet').ok).toBe(true);
+    expect(validateSchema(spec31, { id: 'x' }, 'Pet').errors).toMatchObject([{ instancePath: '$.id', message: 'must be integer, received "x" (string)' }]);
+    expect(validateSchema(spec31, { id: 1, extra: 1 }, 'Pet', { strict: true }).errors).toMatchObject([{ instancePath: '$.extra' }]);
+  });
 });

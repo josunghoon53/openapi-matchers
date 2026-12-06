@@ -1,4 +1,5 @@
 import type Ajv2020 from 'ajv/dist/2020.js';
+import type { ValidateFunction } from 'ajv/dist/2020.js';
 
 // A parsed JSON/YAML value. OpenAPI documents are loose, so code narrows it where needed.
 export type JsonObject = Record<string, any>;
@@ -23,6 +24,11 @@ export interface Spec {
   readonly ajv: Ajv2020;
   /** Returns the value an absolute `$ref` points to, or undefined. */
   resolveRef(ref: string): unknown;
+  /**
+   * Compiles a schema object from the spec, or any schema built from them. Use this instead of
+   * `ajv.compile`: a schema with its own `$id` is already registered and cannot be compiled again.
+   */
+  compile(schema: object): ValidateFunction;
 }
 
 export interface NormalizedResponse {

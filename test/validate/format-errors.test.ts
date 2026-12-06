@@ -20,6 +20,12 @@ const spec = loadSpec({
       Owner: { type: 'object', required: ['a', 'b'], properties: { a: { type: 'string' }, b: { type: 'string' } } },
       OwnerOrText: { anyOf: [{ $ref: '#/components/schemas/Owner' }, { type: 'string' }] },
       MaybeOwner: { anyOf: [{ $ref: '#/components/schemas/Owner' }, { type: 'null' }] },
+      IdShape: {
+        oneOf: [
+          { $id: 'https://example.com/square', type: 'object', required: ['side'], properties: { side: { type: 'number' } } },
+          { $id: 'https://example.com/circle', type: 'object', required: ['radius', 'center'], properties: { radius: { type: 'number' } } },
+        ],
+      },
       Base: { type: 'object', required: ['id'], properties: { id: { type: 'integer' } } },
       BasedPet: { allOf: [{ $ref: '#/components/schemas/Base' }, { oneOf: [{ $ref: '#/components/schemas/Cat' }, { $ref: '#/components/schemas/Dog' }] }] },
       IdPet: {
@@ -47,7 +53,7 @@ const spec = loadSpec({
 const errorsFor = (schemaName: string, value: unknown) => {
   const validate = spec.ajv.compile(spec.document.components?.schemas[schemaName]);
   validate(value);
-  return formatAjvErrors(spec.ajv, validate.errors ?? []);
+  return formatAjvErrors(spec, validate.errors ?? []);
 };
 
 describe('formatAjvErrors', () => {
@@ -103,6 +109,12 @@ describe('formatAjvErrors', () => {
     expect(errorsFor('MaybeOwner', {})).toEqual([
       { instancePath: '/a', message: 'is required but missing' },
       { instancePath: '/b', message: 'is required but missing' },
+    ]);
+  });
+  it('compares oneOf branches that have their own $id', () => {
+    expect(errorsFor('IdShape', {})).toEqual([
+      { instancePath: '', message: 'does not match any oneOf schema; closest is oneOf[0]' },
+      { instancePath: '/side', message: 'is required but missing' },
     ]);
   });
 });

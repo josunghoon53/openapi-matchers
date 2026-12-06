@@ -78,7 +78,7 @@ function applicableSchemas(spec: Spec, schema: unknown, data: unknown, seen = ne
 
   for (const keyword of ['oneOf', 'anyOf'] as const) {
     for (const branch of asArray(object[keyword])) {
-      if (spec.ajv.compile(branch as Schema)(data)) {
+      if (spec.compile(branch as Schema)(data)) {
         result.push(...applicableSchemas(spec, branch, data, seen));
       }
     }

@@ -21,6 +21,12 @@ const spec = loadSpec({
           { type: 'object', required: ['side'], properties: { side: { type: 'number' } } },
         ],
       },
+      IdShape: {
+        oneOf: [
+          { $id: 'https://example.com/square', type: 'object', required: ['side'], properties: { side: { type: 'number' } } },
+          { $id: 'https://example.com/circle', type: 'object', required: ['radius'], properties: { radius: { type: 'number' } } },
+        ],
+      },
       Settings: { type: 'object', properties: { theme: { type: 'string' } }, additionalProperties: true },
       FreeForm: { type: 'object' },
     },
@@ -56,5 +62,8 @@ describe('findUndocumentedProperties', () => {
   it('skips objects that allow additional properties or list none', () => {
     expect(undocumented('Settings', { theme: 'dark', anything: 1 })).toEqual([]);
     expect(undocumented('FreeForm', { anything: 1 })).toEqual([]);
+  });
+  it('checks oneOf branches that have their own $id', () => {
+    expect(undocumented('IdShape', { side: 1, extra: 1 })).toEqual(['/extra']);
   });
 });

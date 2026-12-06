@@ -1,5 +1,6 @@
-import type Ajv2020 from 'ajv/dist/2020.js';
 import type { ErrorObject } from 'ajv/dist/2020.js';
+
+import type { Spec } from '../types.js';
 
 export interface FormattedError {
   /** JSON pointer into the checked value, "" for the value itself. */
@@ -14,16 +15,16 @@ type Schema = Record<string, any>;
  * branch's errors; this shows only the branch the value was most likely meant to be.
  * The spec must be loaded with Ajv's `verbose` option so that errors carry their schema and data.
  */
-export function formatAjvErrors(ajv: Ajv2020, errors: ErrorObject[], prefix = ''): FormattedError[] {
+export function formatAjvErrors(spec: Spec, errors: ErrorObject[], prefix = ''): FormattedError[] {
   const compositions = outermostCompositionErrors(errors);
   // Errors that a failed oneOf/anyOf's branches produce are reported with that composition, so they
   // are left out below. Errors from keywords next to the composition are kept.
-  const branchErrors = compositions.flatMap((composition) => errorsOfBranches(ajv, composition));
+  const branchErrors = compositions.flatMap((composition) => errorsOfBranches(spec, composition));
   const result: FormattedError[] = [];
 
   for (const error of errors) {
     if (compositions.includes(error)) {
-      result.push(...formatCompositionError(ajv, error, prefix));
+      result.push(...formatCompositionError(spec, error, prefix));
     } else if (!branchErrors.some((branchError) => isSameError(branchError, error))) {
       result.push(formatError(error, prefix));
     }
@@ -33,12 +34,12 @@ export function formatAjvErrors(ajv: Ajv2020, errors: ErrorObject[], prefix = ''
 }
 
 /** Validates the composition's value against each branch, with paths relative to the whole value. */
-function errorsOfBranches(ajv: Ajv2020, composition: ErrorObject): ErrorObject[] {
+function errorsOfBranches(spec: Spec, composition: ErrorObject): ErrorObject[] {
   const parent = (composition.parentSchema ?? {}) as Schema;
   const branches: unknown[] = Array.isArray(parent[composition.keyword]) ? parent[composition.keyword] : [];
 
   return branches.flatMap((branch) => {
-    const validate = ajv.compile(branch as Schema);
+    const validate = spec.compile(branch as Schema);
     if (validate(composition.data)) return [];
     return (validate.errors ?? []).map((error) => ({ ...error, instancePath: composition.instancePath + error.instancePath }));
   });
@@ -69,7 +70,7 @@ function outermostCompositionErrors(errors: ErrorObject[]): ErrorObject[] {
   return outermost;
 }
 
-function formatCompositionError(ajv: Ajv2020, error: ErrorObject, prefix: string): FormattedError[] {
+function formatCompositionError(spec: Spec, error: ErrorObject, prefix: string): FormattedError[] {
   const instancePath = prefix + error.instancePath;
   const parent = (error.parentSchema ?? {}) as Schema;
   const branches: unknown[] = Array.isArray(parent[error.keyword]) ? parent[error.keyword] : [];
@@ -88,13 +89,13 @@ function formatCompositionError(ajv: Ajv2020, error: ErrorObject, prefix: string
   // A non-null value was meant for the other branch, so its errors are the whole story.
   const nullIndex = branches.findIndex(isNullSchema);
   if (error.keyword === 'anyOf' && branches.length === 2 && nullIndex !== -1 && error.data !== null) {
-    const validate = ajv.compile(branches[1 - nullIndex] as Schema);
+    const validate = spec.compile(branches[1 - nullIndex] as Schema);
     validate(error.data);
-    return formatAjvErrors(ajv, validate.errors ?? [], instancePath);
+    return formatAjvErrors(spec, validate.errors ?? [], instancePath);
   }
 
-  const index = discriminatorBranch(parent, branches, error.data) ?? closestBranch(ajv, branches, error.data);
-  const validate = ajv.compile(branches[index] as Schema);
+  const index = discriminatorBranch(parent, branches, error.data) ?? closestBranch(spec, branches, error.data);
+  const validate = spec.compile(branches[index] as Schema);
   validate(error.data);
 
   return [
@@ -102,7 +103,7 @@ function formatCompositionError(ajv: Ajv2020, error: ErrorObject, prefix: string
       instancePath,
       message: `does not match any ${error.keyword} schema; closest is ${branchName(branches[index], error.keyword, index)}`,
     },
-    ...formatAjvErrors(ajv, validate.errors ?? [], instancePath),
+    ...formatAjvErrors(spec, validate.errors ?? [], instancePath),
   ];
 }
 
@@ -126,12 +127,12 @@ function discriminatorBranch(parent: Schema, branches: unknown[], data: unknown)
  * Without a discriminator, the closest branch is the one with the fewest errors. A branch whose
  * type does not fit the value at all ranks last, however few errors it has.
  */
-function closestBranch(ajv: Ajv2020, branches: unknown[], data: unknown): number {
+function closestBranch(spec: Spec, branches: unknown[], data: unknown): number {
   let closest = 0;
   let best: { wrongType: boolean; count: number } | undefined;
 
   for (const [index, branch] of branches.entries()) {
-    const validate = ajv.compile(branch as Schema);
+    const validate = spec.compile(branch as Schema);
     const errors = validate(data) ? [] : (validate.errors ?? []);
     const wrongType = errors.some((branchError) => branchError.instancePath === '' && branchError.keyword === 'type');
     const count = errors.length;

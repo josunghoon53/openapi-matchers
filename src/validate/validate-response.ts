@@ -81,8 +81,8 @@ export function checkValue(
   value: unknown,
   options: ValidateOptions,
 ): Array<{ instancePath: string; message: string }> {
-  const validate = spec.ajv.compile(schema as object);
-  const errors = validate(value) ? [] : formatAjvErrors(spec.ajv, validate.errors ?? []);
+  const validate = spec.compile(schema as object);
+  const errors = validate(value) ? [] : formatAjvErrors(spec, validate.errors ?? []);
 
   if (options.strict) {
     for (const instancePath of findUndocumentedProperties(spec, schema, value)) {

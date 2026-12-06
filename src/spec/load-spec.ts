@@ -3,6 +3,7 @@ import { basename, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 import Ajv2020 from 'ajv/dist/2020.js';
+import type { ValidateFunction } from 'ajv/dist/2020.js';
 import addFormats from 'ajv-formats';
 import { parse as parseYaml } from 'yaml';
 
@@ -62,7 +63,15 @@ export function loadSpec(source: string | object): Spec {
       const file = hash === -1 ? ref : ref.slice(0, hash);
       return getByPointer(files.get(file), hash === -1 ? '' : ref.slice(hash + 1));
     },
+    compile: (schema) => compileSchema(ajv, schema),
   };
+}
+
+/** Ajv registered every schema with an `$id` while adding the files, so those are looked up by id. */
+function compileSchema(ajv: Ajv2020, schema: object): ValidateFunction {
+  const id = (schema as { $id?: unknown }).$id;
+  const registered = typeof id === 'string' ? ajv.getSchema(id) : undefined;
+  return (registered as ValidateFunction | undefined) ?? ajv.compile(schema);
 }
 
 function loadFiles(rootKey: string, files: Map<string, unknown>): void {
