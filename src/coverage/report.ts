@@ -1,4 +1,4 @@
-import { mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 
@@ -30,6 +30,8 @@ export interface FinishOptions {
    * throwing would stop Jest's watch mode, and a rerun of a few files would always fail.
    */
   watch?: boolean;
+  /** Added to each summary line, to say which tests the report is about. */
+  scope?: string;
 }
 
 /**
@@ -37,14 +39,51 @@ export interface FinishOptions {
  * directory. Throws when failOnUncovered is set and a documented response was not tested.
  */
 export function finishCoverage(directory: string, log: (message: string) => void = console.log, options: FinishOptions = {}): void {
-  const files = readCoverageFiles(directory, log);
+  const { files } = readCoverageFiles(directory, log);
 
   removeNow(directory);
   if (process.env[COVERAGE_DIR_ENV] === directory) delete process.env[COVERAGE_DIR_ENV];
+  writeReports(files, log, options);
+}
+
+/**
+ * Reports one run in watch mode, then deletes the worker files it read, so the next run starts
+ * empty: a rerun of some files then reports what those files checked, not what earlier runs did.
+ * The directory stays for the next run.
+ */
+export function finishWatchRun(directory: string, log: (message: string) => void, scope?: string): void {
+  const { names, files } = readCoverageFiles(directory, log);
+
+  for (const name of names) rmSync(join(directory, name), { force: true });
+  writeReports(files, log, { watch: true, ...(scope === undefined ? {} : { scope }) });
+}
+
+/**
+ * Drops what the workers wrote, without a report, for a run that stopped before all tests ran:
+ * a report of the tests that happened to finish would look like a complete one. Removes the
+ * directory too, unless `keepDirectory` is set for the next run in watch mode.
+ */
+export function discardCoverage(
+  directory: string,
+  reason: string,
+  log: (message: string) => void = console.log,
+  { keepDirectory = false } = {},
+): void {
+  if (keepDirectory) {
+    for (const name of coverageFileNames(directory)) rmSync(join(directory, name), { force: true });
+  } else {
+    removeNow(directory);
+    if (process.env[COVERAGE_DIR_ENV] === directory) delete process.env[COVERAGE_DIR_ENV];
+  }
+  log(`OpenAPI coverage: no report, ${reason}`);
+}
+
+/** Prints the summaries, writes the JSON reports and applies failOnUncovered. */
+function writeReports(files: readonly CoverageFile[], log: (message: string) => void, options: FinishOptions): void {
   if (files.length === 0) return;
 
   const reports = mergeBySpec(files);
-  for (const report of reports.values()) log(formatReport(report));
+  for (const report of reports.values()) log(formatReport(report, options.scope));
 
   for (const [output, specIds] of outputsOf(files)) {
     const specs = [...reports].filter(([specId]) => specIds.has(specId)).map(([, report]) => report);
@@ -61,21 +100,17 @@ export function finishCoverage(directory: string, log: (message: string) => void
   }
 }
 
-/**
- * Removes the directory without a report, for a run that stopped before all tests ran: a report
- * of the tests that happened to finish would look like a complete one.
- */
-export function discardCoverage(directory: string, reason: string, log: (message: string) => void = console.log): void {
-  removeNow(directory);
-  if (process.env[COVERAGE_DIR_ENV] === directory) delete process.env[COVERAGE_DIR_ENV];
-  log(`OpenAPI coverage: no report, ${reason}`);
+/** The finished worker files. Workers write `.json.tmp` first and rename it when done. */
+function coverageFileNames(directory: string): string[] {
+  return readdirSync(directory).filter((entry) => entry.endsWith('.json'));
 }
 
 /** Reads the worker files. One that cannot be parsed is reported and skipped. */
-function readCoverageFiles(directory: string, log: (message: string) => void): CoverageFile[] {
+function readCoverageFiles(directory: string, log: (message: string) => void): { names: string[]; files: CoverageFile[] } {
+  const names = coverageFileNames(directory);
   const files: CoverageFile[] = [];
 
-  for (const name of readdirSync(directory).filter((entry) => entry.endsWith('.json'))) {
+  for (const name of names) {
     try {
       files.push(JSON.parse(readFileSync(join(directory, name), 'utf8')) as CoverageFile);
     } catch (error) {
@@ -83,7 +118,7 @@ function readCoverageFiles(directory: string, log: (message: string) => void): C
     }
   }
 
-  return files;
+  return { names, files };
 }
 
 /** Groups worker files by spec and works out which documented responses no test checked. */
@@ -138,8 +173,8 @@ function outputsOf(files: readonly CoverageFile[]): Map<string, Set<string>> {
   return outputs;
 }
 
-export function formatReport(report: CoverageReport): string {
-  const summary = `OpenAPI coverage (${report.spec}): ${report.covered.length}/${report.total} documented responses tested`;
+export function formatReport(report: CoverageReport, scope?: string): string {
+  const summary = `OpenAPI coverage (${report.spec}): ${report.covered.length}/${report.total} documented responses tested${scope ? ` ${scope}` : ''}`;
   if (report.uncovered.length === 0) return summary;
 
   const lines = report.uncovered.map((item) => `  ${item.method} ${item.path} ${item.status}`);

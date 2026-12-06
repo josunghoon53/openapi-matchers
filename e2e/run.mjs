@@ -2,7 +2,7 @@
 // Versions can be changed for CI: JEST_VERSION, VITEST_VERSION, TS_VERSION.
 // With the argument `examples`, runs the projects in examples/ instead, with the versions they list.
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync } from 'node:fs';
+import { appendFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -118,6 +118,12 @@ async function packageChecks(tarball) {
   check('vitest: failOnUncovered fails the run', failedOnUncovered(result), result.output);
   result = run(vitestDir, ['tsc', '-p', '.']);
   check('vitest: types (skipLibCheck false)', result.status === 0, result.output);
+  // A file change reruns that file; the reporter reports each run on its own.
+  result = await watch(vitestDir, 'vitest/vitest.mjs', ['watch'], [
+    { until: 'documented responses tested in this run (3 test files)' },
+    { action: () => appendFileSync(join(vitestDir, 'pets.test.ts'), '\n'), until: 'documented responses tested in this run (1 test file)' },
+  ], { FAIL_ON_UNCOVERED: '1' });
+  check('vitest watch: reports every run, failOnUncovered does not stop watching', result.ok && result.output.includes('failOnUncovered applies to single runs'), result.output);
   // Windows has no signals to send; child.kill there ends the process at once.
   if (process.platform !== 'win32') {
     for (const signal of ['SIGINT', 'SIGTERM']) {
