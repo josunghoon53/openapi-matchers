@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import { loadSpec } from '../../src/spec/load-spec.js';
 import { formatAjvErrors } from '../../src/validate/format-errors.js';
+import { fixture } from '../helpers.js';
 
 const spec = loadSpec({
   openapi: '3.1.0',
@@ -216,6 +217,18 @@ describe('formatAjvErrors', () => {
       { instancePath: '', message: 'does not match any anyOf schema; closest is Owner' },
       { instancePath: '/a', message: 'is required but missing' },
       { instancePath: '/b', message: 'is required but missing' },
+    ]);
+  });
+
+  it('follows a discriminator mapping that points to a whole file', () => {
+    const fileSpec = loadSpec(fixture('discriminator/api.yaml'));
+    const validate = fileSpec.compile(fileSpec.document.components?.schemas.Pet);
+    validate({ petType: 'cat' });
+    expect(formatAjvErrors(fileSpec, validate.errors ?? [])).toEqual([
+      { instancePath: '', message: 'does not match any oneOf schema; closest is cat.yaml' },
+      { instancePath: '/name', message: 'is required but missing' },
+      { instancePath: '/meow', message: 'is required but missing' },
+      { instancePath: '/lives', message: 'is required but missing' },
     ]);
   });
 });

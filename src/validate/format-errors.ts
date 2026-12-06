@@ -99,7 +99,7 @@ function formatCompositionError(spec: Spec, error: ErrorObject, prefix: string):
     return formatAjvErrors(spec, validate.errors ?? [], instancePath);
   }
 
-  const index = discriminatorBranch(parent, branches, error.data) ?? closestBranch(spec, branches, error.data);
+  const index = discriminatorBranch(spec, parent, branches, error.data) ?? closestBranch(spec, branches, error.data);
   const validate = spec.compile(branches[index] as Schema);
   validate(error.data);
 
@@ -113,17 +113,21 @@ function formatCompositionError(spec: Spec, error: ErrorObject, prefix: string):
 }
 
 /** With a discriminator, the branch is the one the discriminator value names. */
-function discriminatorBranch(parent: Schema, branches: unknown[], data: unknown): number | undefined {
+function discriminatorBranch(spec: Spec, parent: Schema, branches: unknown[], data: unknown): number | undefined {
   const propertyName = parent.discriminator?.propertyName;
   if (typeof propertyName !== 'string' || data === null || typeof data !== 'object') return undefined;
 
   const value = (data as Record<string, unknown>)[propertyName];
   if (typeof value !== 'string') return undefined;
 
-  const target: string = parent.discriminator.mapping?.[value] ?? value;
-  // A mapping value is either a reference or a schema name in components.schemas.
-  const fragment = target.includes('#') ? target.slice(target.indexOf('#')) : `#/components/schemas/${target}`;
-  const index = branches.findIndex((branch) => typeof (branch as Schema)?.$ref === 'string' && (branch as Schema).$ref.endsWith(fragment));
+  const mapped: unknown = parent.discriminator.mapping?.[value];
+  // A mapping value is a schema name in components.schemas or a reference such as 'cat.yaml' or
+  // '#/components/schemas/Cat'; a name wins when both fit. Without a mapping, the value is a name.
+  const isName = typeof mapped !== 'string' || Object.hasOwn(spec.document.components?.schemas ?? {}, mapped);
+  // Branch $refs are absolute, so a relative reference is compared as the end of one.
+  const suffix = isName ? `#/components/schemas/${typeof mapped === 'string' ? mapped : value}` : mapped.replace(/^(\.\.?\/)+/, '');
+  const matches = (ref: string) => (suffix.startsWith('#') ? ref.endsWith(suffix) : ref === suffix || ref.endsWith(`/${suffix}`));
+  const index = branches.findIndex((branch) => typeof (branch as Schema)?.$ref === 'string' && matches((branch as Schema).$ref));
 
   return index === -1 ? undefined : index;
 }
@@ -186,6 +190,8 @@ function isNullSchema(schema: unknown): boolean {
 function branchName(branch: unknown, keyword: string, index: number): string {
   const ref = (branch as Schema | undefined)?.$ref;
   if (typeof ref !== 'string') return `${keyword}[${index}]`;
+  // A reference to a whole file is named by the file.
+  if (!ref.includes('#')) return decodeURIComponent(ref.slice(ref.lastIndexOf('/') + 1));
 
   const fragment = ref.slice(ref.indexOf('#') + 1);
   const schemaName = /^\/components\/schemas\/([^/]+)$/.exec(fragment)?.[1];

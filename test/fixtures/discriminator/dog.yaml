@@ -1,0 +1,5 @@
+type: object
+required: [petType, bark]
+properties:
+  petType: { type: string }
+  bark: { type: boolean }
