@@ -16,14 +16,14 @@ type Schema = Record<string, any>;
  * The spec must be loaded with Ajv's `verbose` option so that errors carry their schema and data.
  */
 export function formatAjvErrors(spec: Spec, errors: ErrorObject[], prefix = ''): FormattedError[] {
-  const compositions = outermostCompositionErrors(errors);
+  const compositions = outermostCompositions(spec, errors);
   // Errors that a failed oneOf/anyOf's branches produce are reported with that composition, so they
   // are left out below. Errors from keywords next to the composition are kept.
-  const branchErrors = compositions.flatMap((composition) => errorsOfBranches(spec, composition));
+  const branchErrors = compositions.flatMap(({ branchErrors: errorsOfComposition }) => errorsOfComposition);
   const result: FormattedError[] = [];
 
   for (const error of errors) {
-    if (compositions.includes(error)) {
+    if (compositions.some(({ error: composition }) => composition === error)) {
       result.push(...formatCompositionError(spec, error, prefix));
     } else if (!branchErrors.some((branchError) => isSameError(branchError, error))) {
       result.push(formatError(error, prefix));
@@ -31,6 +31,20 @@ export function formatAjvErrors(spec: Spec, errors: ErrorObject[], prefix = ''):
   }
 
   return dedupe(result);
+}
+
+/**
+ * The failed oneOf/anyOf errors that are not part of another one's branches. Nesting is decided by
+ * schema, not by path: an anyOf around a oneOf can fail at the same path, and Ajv lists the inner one first.
+ */
+function outermostCompositions(spec: Spec, errors: ErrorObject[]): Array<{ error: ErrorObject; branchErrors: ErrorObject[] }> {
+  const compositions = errors
+    .filter((error) => error.keyword === 'oneOf' || error.keyword === 'anyOf')
+    .map((error) => ({ error, branchErrors: errorsOfBranches(spec, error) }));
+
+  return compositions.filter(
+    ({ error }) => !compositions.some((other) => other.error !== error && other.branchErrors.some((branchError) => isSameError(branchError, error))),
+  );
 }
 
 /** Validates the composition's value against each branch, with paths relative to the whole value. */
@@ -55,20 +69,6 @@ function isSameError(a: ErrorObject, b: ErrorObject): boolean {
   );
 }
 
-function outermostCompositionErrors(errors: ErrorObject[]): ErrorObject[] {
-  const compositions = errors
-    .filter((error) => error.keyword === 'oneOf' || error.keyword === 'anyOf')
-    .sort((a, b) => a.instancePath.length - b.instancePath.length);
-  const outermost: ErrorObject[] = [];
-
-  for (const error of compositions) {
-    if (!outermost.some((outer) => isWithin(error.instancePath, outer.instancePath))) {
-      outermost.push(error);
-    }
-  }
-
-  return outermost;
-}
 
 function formatCompositionError(spec: Spec, error: ErrorObject, prefix: string): FormattedError[] {
   const instancePath = prefix + error.instancePath;
@@ -189,8 +189,6 @@ function describe(value: unknown): string {
 }
 
 const escape = (segment: string) => segment.replace(/~/g, '~0').replace(/\//g, '~1');
-
-const isWithin = (path: string, parent: string) => path === parent || path.startsWith(`${parent}/`);
 
 function dedupe(errors: FormattedError[]): FormattedError[] {
   const seen = new Set<string>();

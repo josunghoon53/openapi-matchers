@@ -26,6 +26,18 @@ const spec = loadSpec({
           { $id: 'https://example.com/circle', type: 'object', required: ['radius', 'center'], properties: { radius: { type: 'number' } } },
         ],
       },
+      NullableLoosePet: { anyOf: [{ $ref: '#/components/schemas/LoosePet' }, { type: 'null' }] },
+      TwoChoices: {
+        allOf: [
+          { oneOf: [{ $ref: '#/components/schemas/Cat' }, { $ref: '#/components/schemas/Dog' }] },
+          { oneOf: [{ type: 'object', required: ['x'] }, { type: 'object', required: ['y'] }] },
+        ],
+      },
+      PetWithValue: {
+        type: 'object',
+        properties: { v: { oneOf: [{ type: 'string' }, { type: 'integer' }] } },
+        oneOf: [{ $ref: '#/components/schemas/Cat' }, { $ref: '#/components/schemas/Dog' }],
+      },
       Base: { type: 'object', required: ['id'], properties: { id: { type: 'integer' } } },
       BasedPet: { allOf: [{ $ref: '#/components/schemas/Base' }, { oneOf: [{ $ref: '#/components/schemas/Cat' }, { $ref: '#/components/schemas/Dog' }] }] },
       IdPet: {
@@ -115,6 +127,48 @@ describe('formatAjvErrors', () => {
     expect(errorsFor('IdShape', {})).toEqual([
       { instancePath: '', message: 'does not match any oneOf schema; closest is oneOf[0]' },
       { instancePath: '/side', message: 'is required but missing' },
+    ]);
+  });
+  it('formats a oneOf nested in a nullable anyOf at the same path only once', () => {
+    const expected = [
+      { instancePath: '', message: 'does not match any oneOf schema; closest is Cat' },
+      { instancePath: '/meow', message: 'must be boolean, received "x" (string)' },
+    ];
+    expect(errorsFor('NullableLoosePet', { kind: 'Cat', meow: 'x' })).toEqual(expected);
+
+    const spec30 = loadSpec({
+      openapi: '3.0.3',
+      paths: {},
+      components: {
+        schemas: {
+          Cat: { type: 'object', required: ['kind', 'meow'], properties: { kind: { enum: ['Cat'] }, meow: { type: 'boolean' } } },
+          Dog: { type: 'object', required: ['kind', 'bark'], properties: { kind: { enum: ['Dog'] }, bark: { type: 'boolean' } } },
+          Pet: { nullable: true, oneOf: [{ $ref: '#/components/schemas/Cat' }, { $ref: '#/components/schemas/Dog' }] },
+        },
+      },
+    });
+    const validate = spec30.compile(spec30.document.components?.schemas.Pet);
+    validate({ kind: 'Cat', meow: 'x' });
+    expect(formatAjvErrors(spec30, validate.errors ?? [])).toEqual(expected);
+  });
+
+  it('formats two independent oneOfs at the same path', () => {
+    expect(errorsFor('TwoChoices', {})).toEqual([
+      { instancePath: '', message: 'does not match any oneOf schema; closest is Cat' },
+      { instancePath: '/kind', message: 'is required but missing' },
+      { instancePath: '/meow', message: 'is required but missing' },
+      { instancePath: '', message: 'does not match any oneOf schema; closest is oneOf[0]' },
+      { instancePath: '/x', message: 'is required but missing' },
+    ]);
+  });
+
+  it('formats a oneOf in a property next to a failed oneOf on the object', () => {
+    expect(errorsFor('PetWithValue', { v: 1.5 })).toEqual([
+      { instancePath: '', message: 'does not match any oneOf schema; closest is Cat' },
+      { instancePath: '/kind', message: 'is required but missing' },
+      { instancePath: '/meow', message: 'is required but missing' },
+      { instancePath: '/v', message: 'does not match any oneOf schema; closest is oneOf[0]' },
+      { instancePath: '/v', message: 'must be string, received 1.5 (number)' },
     ]);
   });
 });
