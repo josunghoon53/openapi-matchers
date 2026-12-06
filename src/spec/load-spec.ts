@@ -50,6 +50,7 @@ export function loadSpec(source: string | object): Spec {
     name,
     files: new Map([[rootKey, root]]),
     ids: new Map(),
+    idLocations: new Map(),
     // A Schema Object of OpenAPI 3.0 has no `$id`, so only 3.1 and later change the base URI.
     useIds: version !== '3.0',
     // Resolve as Ajv does, so that the URIs written here are the ones Ajv registers.
@@ -65,6 +66,13 @@ export function loadSpec(source: string | object): Spec {
   }
 
   for (const [key, file] of context.files) ajv.addSchema(file as object, key);
+  // Ajv writes the location of an `$id` or anchor as a JSON pointer without escaping keys outside
+  // schema keywords, so one under `paths` ("/pets") gets a wrong location and cannot be found by its URI.
+  for (const [uri, location] of context.idLocations) {
+    if (typeof ajv.refs[uri] === 'string') ajv.refs[uri] = location;
+  }
+
+  const idOfSchema = new Map([...context.ids].map(([uri, schema]) => [schema as object, uri]));
 
   return {
     version,
@@ -76,7 +84,7 @@ export function loadSpec(source: string | object): Spec {
       const file = hash === -1 ? ref : ref.slice(0, hash);
       return getByPointer(context.files.get(file) ?? context.ids.get(file), hash === -1 ? '' : ref.slice(hash + 1));
     },
-    compile: (schema) => compileSchema(ajv, schema),
+    compile: (schema) => compileSchema(ajv, schema, idOfSchema.get(schema)),
   };
 }
 
@@ -89,10 +97,12 @@ const quietFormatsLogger = {
   error: console.error,
 };
 
-/** Ajv registered every schema with an `$id` while adding the files, so those are looked up by id. */
-function compileSchema(ajv: Ajv2020, schema: object): ValidateFunction {
-  const id = (schema as { $id?: unknown }).$id;
-  const registered = typeof id === 'string' ? ajv.getSchema(id) : undefined;
+/**
+ * Ajv registered every schema with an `$id` while adding the files, so those are looked up by the
+ * URI their `$id` resolves to. Compiling one again would register the same id twice.
+ */
+function compileSchema(ajv: Ajv2020, schema: object, uri: string | undefined): ValidateFunction {
+  const registered = uri === undefined ? undefined : ajv.getSchema(uri);
   return (registered as ValidateFunction | undefined) ?? ajv.compile(schema);
 }
 
@@ -102,6 +112,8 @@ interface LoadContext {
   files: Map<string, unknown>;
   /** Schemas with an `$id`, by that id, so that references into them can be resolved too. */
   ids: Map<string, unknown>;
+  /** Where each schema with an `$id` or anchor is, by its URI: its file's URL and a JSON pointer as a URI fragment. */
+  idLocations: Map<string, string>;
   useIds: boolean;
   resolveUri: (base: string, ref: string) => string;
   /** Files that were referenced but are not loaded yet. */
@@ -208,9 +220,9 @@ interface RefScope {
 }
 
 /** Makes every `$ref` absolute, so any schema in the spec can be compiled on its own. */
-function rewriteRefs(node: unknown, scope: RefScope, isNameMap = false): void {
+function rewriteRefs(node: unknown, scope: RefScope, isNameMap = false, pointer = ''): void {
   if (Array.isArray(node)) {
-    for (const item of node) rewriteRefs(item, scope);
+    for (const [index, item] of node.entries()) rewriteRefs(item, scope, false, `${pointer}/${index}`);
     return;
   }
 
@@ -221,22 +233,37 @@ function rewriteRefs(node: unknown, scope: RefScope, isNameMap = false): void {
   const object = node as Record<string, unknown>;
   const { context } = scope;
 
-  // JSON Schema resolves references against the nearest `$id`, as Ajv does.
-  if (context.useIds && !isNameMap && typeof object.$id === 'string' && !object.$id.startsWith('#')) {
-    const uri = context.resolveUri(scope.id?.uri ?? scope.file, object.$id).split('#')[0]!;
-    context.ids.set(uri, object);
-    scope = { ...scope, id: { uri, resource: object } };
+  if (!isNameMap && typeof object.$id === 'string') {
+    if (!context.useIds) {
+      // A Schema Object of OpenAPI 3.0 has no `$id`. Left in, Ajv would register it, and two schemas
+      // with the same one would fail to load.
+      delete object.$id;
+    } else if (!object.$id.startsWith('#')) {
+      // JSON Schema resolves references against the nearest `$id`, as Ajv does.
+      const uri = context.resolveUri(scope.id?.uri ?? scope.file, object.$id).split('#')[0]!;
+      context.ids.set(uri, object);
+      context.idLocations.set(uri, `${scope.file}#${pointer}`);
+      scope = { ...scope, id: { uri, resource: object } };
+    }
+  }
+
+  // Ajv registers an anchor by its full URI and location too.
+  for (const anchor of [object.$anchor, object.$dynamicAnchor]) {
+    if (!isNameMap && typeof anchor === 'string') {
+      context.idLocations.set(`${scope.id?.uri ?? scope.file}#${anchor}`, `${scope.file}#${pointer}`);
+    }
   }
 
   for (const [key, value] of Object.entries(object)) {
+    const child = `${pointer}/${encodeURIComponent(key.replace(/~/g, '~0').replace(/\//g, '~1'))}`;
     if (isNameMap) {
-      rewriteRefs(value, scope);
+      rewriteRefs(value, scope, false, child);
     } else if (key === '$ref' && typeof value === 'string') {
       rewriteRef(object, value, scope);
     } else if (DATA_KEYS.has(key) || (key === 'examples' && Array.isArray(value))) {
       continue;
     } else {
-      rewriteRefs(value, scope, NAME_MAP_KEYS.has(key));
+      rewriteRefs(value, scope, NAME_MAP_KEYS.has(key), child);
     }
   }
 }

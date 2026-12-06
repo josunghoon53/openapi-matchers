@@ -191,6 +191,40 @@ describe('loadSpec', () => {
       expect(spec.compile(pet)({ owner: {} })).toBe(false);
     });
 
+    it.each(['3.0.3', '3.1.0'])('compiles an inline schema with an $id and an $anchor under a path (%s)', (openapi) => {
+      const schema = {
+        $id: 'https://e.com/inline',
+        type: 'object',
+        required: ['n'],
+        properties: { o: { $ref: '#name' } },
+        $defs: { N: { $anchor: 'name', type: 'string' } },
+      };
+      const response = { description: 'ok', content: { 'application/json': { schema } } };
+      const spec = loadSpec({ openapi, paths: { '/pets/{id}': { get: { responses: { 200: response } } } } });
+      const operation: any = spec.document.paths?.['/pets/{id}']?.get;
+      const compiled = spec.compile(operation.responses[200].content['application/json'].schema);
+
+      expect(compiled({ n: 1, o: 'x' })).toBe(true);
+      expect(compiled({ o: 'x' })).toBe(false);
+      expect(compiled({ n: 1, o: 1 })).toBe(false);
+    });
+
+    it('loads a 3.0 spec in which two schemas have the same $id', () => {
+      const spec = loadSpec({
+        openapi: '3.0.3',
+        paths: {},
+        components: {
+          schemas: {
+            A: { $id: 'X', type: 'object', properties: { b: { $ref: '#/components/schemas/B' } } },
+            B: { $id: 'X', type: 'object', required: ['n'] },
+          },
+        },
+      });
+
+      expect(spec.compile(spec.document.components?.schemas.A)({ b: { n: 1 } })).toBe(true);
+      expect(spec.compile(spec.document.components?.schemas.A)({ b: {} })).toBe(false);
+    });
+
     it('fails at load time when a "#..." reference in such a schema points to nothing', () => {
       const source = {
         openapi: '3.1.0',
