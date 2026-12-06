@@ -36,6 +36,7 @@ describe('matchOperation', () => {
     expect(matchOperation(petstore, 'PATCH', '/pets/42', noRefs)).toEqual({
       kind: 'method-not-allowed',
       pathTemplate: '/pets/{petId}',
+      base: '',
       allowed: ['GET', 'DELETE'],
     });
   });
@@ -74,6 +75,6 @@ describe('matchOperation', () => {
       paths: { '/x': { $ref: '#/components/pathItems/X' } },
       components: { pathItems: { X: { get: { responses: {} } } } },
     });
-    expect(matchOperation(spec31.document, 'POST', '/x', spec31.resolveRef)).toEqual({ kind: 'method-not-allowed', pathTemplate: '/x', allowed: ['GET'] });
+    expect(matchOperation(spec31.document, 'POST', '/x', spec31.resolveRef)).toEqual({ kind: 'method-not-allowed', pathTemplate: '/x', base: '', allowed: ['GET'] });
   });
 });

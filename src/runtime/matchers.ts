@@ -5,7 +5,7 @@ import { selectResponse } from '../validate/select-response.js';
 import { validateResponse } from '../validate/validate-response.js';
 import { validateSchema } from '../validate/validate-schema.js';
 import { describeResponse, formatErrorList } from './failure-message.js';
-import { isIgnoredRequest, isIgnoredTemplate } from './ignore-paths.js';
+import { isIgnoredRequest, isIgnoredTemplate, isIgnoredTemplateAt } from './ignore-paths.js';
 import { getState } from './state.js';
 
 export interface MatcherResult {
@@ -25,11 +25,12 @@ export function toSatisfyApiSpec(received: unknown, options: ValidateOptions = {
 
   // Decided before validation, so a method or status the spec does not document is skipped too.
   const lookup = matchOperation(state.spec.document, response.method, response.url, state.spec.resolveRef);
-  const pathTemplate = lookup.kind === 'path-not-found' ? undefined : lookup.pathTemplate;
+  const templateIgnored =
+    lookup.kind !== 'path-not-found' &&
+    (isIgnoredTemplateAt(state.ignorePaths, lookup.pathTemplate, lookup.base) ||
+      isIgnoredTemplate(state.ignorePaths, state.spec.document, lookup.pathTemplate));
 
-  if (pathTemplate !== undefined && isIgnoredTemplate(state.ignorePaths, state.spec.document, pathTemplate)) {
-    return ignored;
-  }
+  if (templateIgnored) return ignored;
 
   if (isIgnoredRequest(state.ignorePaths, state.spec.document, response.url)) {
     // Only this request was skipped, so only its documented response leaves the coverage list.

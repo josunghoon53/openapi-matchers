@@ -4,14 +4,15 @@ import type { JsonObject, OpenApiDocument } from '../types.js';
 export const HTTP_METHODS = ['get', 'put', 'post', 'delete', 'options', 'head', 'patch', 'trace'];
 
 export type OperationLookup =
-  | { kind: 'matched'; pathTemplate: string; method: string; operation: JsonObject }
+  | { kind: 'matched'; pathTemplate: string; base: string; method: string; operation: JsonObject }
   | { kind: 'path-not-found'; pathname: string; suggestion?: string }
-  | { kind: 'method-not-allowed'; pathTemplate: string; allowed: string[] };
+  | { kind: 'method-not-allowed'; pathTemplate: string; base: string; allowed: string[] };
 
 /**
  * Finds the operation for a request. When several path templates match, the one with the most
  * literal segments wins (`/pets/mine` over `/pets/{id}`); on a tie, the first one in the spec.
- * A path item that is a `$ref` is followed with `resolveRef`.
+ * A path item that is a `$ref` is followed with `resolveRef`. `base` is the server base path the
+ * request came through ("" when it had none).
  */
 export function matchOperation(
   document: OpenApiDocument,
@@ -22,13 +23,13 @@ export function matchOperation(
   const pathname = trimTrailingSlash(new URL(url, 'http://localhost').pathname);
   const paths = document.paths ?? {};
   const templates = Object.keys(paths);
-  let best: { template: string; literals: number } | undefined;
+  let best: { template: string; base: string; literals: number } | undefined;
 
-  for (const path of requestPaths(document, url)) {
+  for (const { base, path } of requestPaths(document, url)) {
     for (const template of templates) {
       const literals = matchTemplate(template, path);
       if (literals !== undefined && (best === undefined || literals > best.literals)) {
-        best = { template, literals };
+        best = { template, base, literals };
       }
     }
   }
@@ -42,25 +43,30 @@ export function matchOperation(
 
   if (operation === undefined || operation === null || typeof operation !== 'object') {
     const allowed = HTTP_METHODS.filter((name) => pathItem[name]).map((name) => name.toUpperCase());
-    return { kind: 'method-not-allowed', pathTemplate: best.template, allowed };
+    return { kind: 'method-not-allowed', pathTemplate: best.template, base: best.base, allowed };
   }
 
-  return { kind: 'matched', pathTemplate: best.template, method: method.toUpperCase(), operation };
+  return { kind: 'matched', pathTemplate: best.template, base: best.base, method: method.toUpperCase(), operation };
 }
 
 /**
  * The paths a request URL can have in `paths`: its path without a trailing slash, with each server
- * base path taken off (longest first), and as it is.
+ * base path taken off (longest first), and as it is, each with the base it was taken off.
  */
-export function requestPaths(document: OpenApiDocument, url: string): string[] {
+export function requestPaths(document: OpenApiDocument, url: string): Array<{ base: string; path: string }> {
   const pathname = trimTrailingSlash(new URL(url, 'http://localhost').pathname);
-  const paths = basePaths(document).map((base) => stripBase(pathname, base));
+  const paths: Array<{ base: string; path: string }> = [];
 
-  return [...new Set(paths.filter((path): path is string => path !== undefined))];
+  for (const base of [...new Set([...serverBasePaths(document), ''])]) {
+    const path = stripBase(pathname, base);
+    if (path !== undefined) paths.push({ base, path });
+  }
+
+  return paths;
 }
 
-/** Path prefixes from `servers`, longest first, plus "" so that unprefixed requests match too. */
-export function basePaths(document: OpenApiDocument): string[] {
+/** The base paths of `servers` ("" for a server at the root), longest first. */
+export function serverBasePaths(document: OpenApiDocument): string[] {
   const bases = (document.servers ?? []).map((server) => {
     const url = server.url.replace(/\{([^}]+)\}/g, (_, name: string) => server.variables?.[name]?.default ?? '');
 
@@ -71,7 +77,7 @@ export function basePaths(document: OpenApiDocument): string[] {
     }
   });
 
-  return [...new Set([...bases.map((base) => (base === '/' ? '' : base)), ''])].sort((a, b) => b.length - a.length);
+  return [...new Set(bases.map((base) => (base === '/' ? '' : base)))].sort((a, b) => b.length - a.length);
 }
 
 function stripBase(pathname: string, base: string): string | undefined {

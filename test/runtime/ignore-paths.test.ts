@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { isIgnored, isIgnoredRequest, isIgnoredTemplate, pathnameOf } from '../../src/runtime/ignore-paths.js';
+import { isIgnored, isIgnoredRequest, isIgnoredTemplate, isIgnoredTemplateAt, pathnameOf } from '../../src/runtime/ignore-paths.js';
 import type { OpenApiDocument } from '../../src/types.js';
 
 describe('isIgnored', () => {
@@ -52,6 +52,28 @@ describe('isIgnoredTemplate', () => {
   it('does not match a concrete request path against a template', () => {
     expect(isIgnoredTemplate(['/pets/1'], document, '/pets/{petId}')).toBe(false);
     expect(isIgnoredTemplate([/^\/pets\/\d+$/], document, '/pets/{petId}')).toBe(false);
+  });
+});
+
+describe('isIgnoredTemplate with several servers', () => {
+  const document: OpenApiDocument = {
+    openapi: '3.1.0',
+    servers: [{ url: 'https://api.example.com/v1' }, { url: 'https://api.example.com/v2' }],
+    paths: {},
+  };
+
+  it('ignores a template only when it is ignored under every base path or as it is', () => {
+    expect(isIgnoredTemplate(['/v2/pets'], document, '/pets')).toBe(false);
+    expect(isIgnoredTemplate([/^\/v2\//], document, '/pets')).toBe(false);
+    expect(isIgnoredTemplate(['/v1/pets', '/v2/pets/'], document, '/pets')).toBe(true);
+    expect(isIgnoredTemplate([/^\/v[12]\/pets$/], document, '/pets')).toBe(true);
+    expect(isIgnoredTemplate(['/pets'], document, '/pets')).toBe(true);
+  });
+
+  it('for a request, compares only the base path it came through', () => {
+    expect(isIgnoredTemplateAt(['/v2/pets'], '/pets', '/v2')).toBe(true);
+    expect(isIgnoredTemplateAt(['/v2/pets'], '/pets', '/v1')).toBe(false);
+    expect(isIgnoredTemplateAt(['/pets'], '/pets', '/v1')).toBe(true);
   });
 });
 

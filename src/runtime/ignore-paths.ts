@@ -1,4 +1,4 @@
-import { basePaths, requestPaths, trimTrailingSlash } from '../match/match-operation.js';
+import { requestPaths, serverBasePaths, trimTrailingSlash } from '../match/match-operation.js';
 import type { OpenApiDocument } from '../types.js';
 
 /** An entry of the ignorePaths option: a path template or request path, or a pattern. */
@@ -10,15 +10,18 @@ export function isIgnored(entries: readonly IgnorePath[], path: string): boolean
 }
 
 /**
- * Whether a path template (such as "/pets/{petId}") is ignored, as it is or with a server base
- * path in front ("/v1/pets/{petId}"). Strings are compared without a trailing slash.
+ * Whether a documented path template (such as "/pets/{petId}") is ignored for every request: the
+ * template matches as it is, or with each server base path in front ("/v1/pets/{petId}"). With
+ * several servers, an entry for one base path ("/v2/pets") leaves the others in.
  */
 export function isIgnoredTemplate(entries: readonly IgnorePath[], document: OpenApiDocument, template: string): boolean {
-  const forms = [...new Set(basePaths(document).map((base) => trimTrailingSlash(base + template)))];
+  const bases = serverBasePaths(document);
+  return matchesAny(entries, [template]) || (bases.length > 0 && bases.every((base) => matchesAny(entries, [base + template])));
+}
 
-  return entries.some((entry) =>
-    typeof entry === 'string' ? forms.includes(trimTrailingSlash(entry)) : forms.some((form) => test(entry, form)),
-  );
+/** Whether a path template is ignored for a request that came through the server base path `base`. */
+export function isIgnoredTemplateAt(entries: readonly IgnorePath[], template: string, base: string): boolean {
+  return matchesAny(entries, [template, base + template]);
 }
 
 /**
@@ -28,7 +31,7 @@ export function isIgnoredTemplate(entries: readonly IgnorePath[], document: Open
  */
 export function isIgnoredRequest(entries: readonly IgnorePath[], document: OpenApiDocument, url: string): boolean {
   const pathname = pathnameOf(url);
-  const paths = requestPaths(document, url);
+  const paths = requestPaths(document, url).map(({ path }) => path);
 
   return entries.some((entry) => (typeof entry === 'string' ? paths.includes(trimTrailingSlash(entry)) : test(entry, pathname)));
 }
@@ -36,6 +39,14 @@ export function isIgnoredRequest(entries: readonly IgnorePath[], document: OpenA
 /** The path of a request URL, which may be a full URL or only a path and query. */
 export function pathnameOf(url: string): string {
   return new URL(url, 'http://localhost').pathname;
+}
+
+/** Strings are compared without a trailing slash, patterns are tested as they are. */
+function matchesAny(entries: readonly IgnorePath[], paths: readonly string[]): boolean {
+  const forms = [...new Set(paths.map(trimTrailingSlash))];
+  return entries.some((entry) =>
+    typeof entry === 'string' ? forms.includes(trimTrailingSlash(entry)) : forms.some((form) => test(entry, form)),
+  );
 }
 
 function test(pattern: RegExp, path: string): boolean {

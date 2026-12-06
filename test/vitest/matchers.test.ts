@@ -21,6 +21,17 @@ const response = (overrides: Partial<NormalizedResponse> = {}): NormalizedRespon
   ...overrides,
 });
 
+const twoServers = {
+  openapi: '3.1.0',
+  info: { title: 'two servers', version: '1' },
+  servers: [{ url: 'https://api.example.com/v1' }, { url: 'https://api.example.com/v2' }],
+  paths: {
+    '/pets': {
+      get: { responses: { '200': { description: 'ok', content: { 'application/json': { schema: { type: 'array' } } } } } },
+    },
+  },
+};
+
 afterEach(() => {
   delete process.env[COVERAGE_DIR_ENV];
 });
@@ -73,6 +84,15 @@ describe('toSatisfyApiSpec (Vitest)', () => {
     expect(response({ url: '/health/', body: 'ok' })).toSatisfyApiSpec();
     expect(response({ url: '/v1/health', body: 'ok' })).toSatisfyApiSpec();
     expect(response({ url: 'https://api.example.com/v1/health', body: 'ok' })).toSatisfyApiSpec();
+  });
+
+  it('with several servers, ignoring the path under one base path does not skip the others', () => {
+    for (const entry of [/^\/v2\//, '/v2/pets']) {
+      setupOpenApi({ spec: twoServers, ignorePaths: [entry] });
+
+      expect(response({ url: '/v2/pets', body: 'not an array' })).toSatisfyApiSpec();
+      expect(() => expect(response({ url: '/v1/pets', body: 'not an array' })).toSatisfyApiSpec()).toThrow('must be array');
+    }
   });
 
   it('skips a method the spec does not document when its path template is ignored', () => {
@@ -143,6 +163,21 @@ describe('coverage (Vitest)', () => {
       { path: '/pets/{petId}', method: 'GET', status: '404' },
     ]);
     expect(written.operations).toHaveLength(9);
+  });
+
+  it('with several servers, leaves a template out of the list only when it is ignored under every base path', () => {
+    const listed = (ignorePaths: Array<string | RegExp>) => {
+      const directory = mkdtempSync(join(tmpdir(), 'om-matchers-test-'));
+      process.env[COVERAGE_DIR_ENV] = directory;
+      setupOpenApi({ spec: twoServers, coverage: true, ignorePaths });
+      return readWorkerFile(directory).operations.length;
+    };
+
+    expect(listed(['/v2/pets'])).toBe(1);
+    expect(listed([/^\/v2\//])).toBe(1);
+    expect(listed([/^\/v[12]\/pets$/])).toBe(0);
+    expect(listed(['/v1/pets', '/v2/pets'])).toBe(0);
+    expect(listed(['/pets'])).toBe(0);
   });
 
   it('leaves out only the responses a test ignored by a concrete request path', () => {
