@@ -4,24 +4,117 @@
   "description": "Vitest and Jest matchers that check HTTP responses against an OpenAPI 3.0/3.1 document",
   "license": "MIT",
   "type": "module",
+  "main": "./dist/index.cjs",
+  "module": "./dist/index.mjs",
+  "types": "./dist/index.d.cts",
+  "exports": {
+    ".": {
+      "import": {
+        "types": "./dist/index.d.mts",
+        "default": "./dist/index.mjs"
+      },
+      "require": {
+        "types": "./dist/index.d.cts",
+        "default": "./dist/index.cjs"
+      }
+    },
+    "./vitest": {
+      "import": {
+        "types": "./dist/vitest/index.d.mts",
+        "default": "./dist/vitest/index.mjs"
+      },
+      "require": {
+        "types": "./dist/vitest/index.d.cts",
+        "default": "./dist/vitest/index.cjs"
+      }
+    },
+    "./vitest/global": {
+      "import": {
+        "types": "./dist/vitest/global.d.mts",
+        "default": "./dist/vitest/global.mjs"
+      },
+      "require": {
+        "types": "./dist/vitest/global.d.cts",
+        "default": "./dist/vitest/global.cjs"
+      }
+    },
+    "./jest": {
+      "import": {
+        "types": "./dist/jest/index.d.mts",
+        "default": "./dist/jest/index.mjs"
+      },
+      "require": {
+        "types": "./dist/jest/index.d.cts",
+        "default": "./dist/jest/index.cjs"
+      }
+    },
+    "./jest/global-setup": {
+      "import": {
+        "types": "./dist/jest/global-setup.d.mts",
+        "default": "./dist/jest/global-setup.mjs"
+      },
+      "require": {
+        "types": "./dist/jest/global-setup.d.cts",
+        "default": "./dist/jest/global-setup.cjs"
+      }
+    },
+    "./jest/global-teardown": {
+      "import": {
+        "types": "./dist/jest/global-teardown.d.mts",
+        "default": "./dist/jest/global-teardown.mjs"
+      },
+      "require": {
+        "types": "./dist/jest/global-teardown.d.cts",
+        "default": "./dist/jest/global-teardown.cjs"
+      }
+    },
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "dist"
+  ],
+  "sideEffects": false,
   "engines": {
-    "node": ">=20"
+    "node": ">=22.12"
   },
   "scripts": {
+    "build": "tsdown",
     "test": "vitest run",
-    "typecheck": "tsc -p ."
+    "test:package": "node e2e/run.mjs",
+    "typecheck": "tsc -p .",
+    "lint:package": "publint && attw --pack . --profile node16",
+    "prepublishOnly": "npm run build"
   },
   "dependencies": {
     "ajv": "^8.20.0",
     "ajv-formats": "^3.0.1",
     "yaml": "^2.9.1"
   },
+  "peerDependencies": {
+    "expect": ">=29",
+    "jest": ">=29",
+    "vitest": ">=5"
+  },
+  "peerDependenciesMeta": {
+    "vitest": {
+      "optional": true
+    },
+    "jest": {
+      "optional": true
+    },
+    "expect": {
+      "optional": true
+    }
+  },
   "devDependencies": {
+    "@arethetypeswrong/cli": "^0.18.5",
     "@types/node": "^22.20.7",
     "@types/supertest": "^7.2.1",
     "axios": "^1.22.0",
     "expect": "^30.5.2",
+    "publint": "^0.3.25",
     "supertest": "^7.3.2",
+    "tsdown": "^0.23.8",
     "typescript": "^7.0.2",
     "vitest": "^5.1.2"
   }
