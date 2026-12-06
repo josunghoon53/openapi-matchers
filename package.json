@@ -82,8 +82,8 @@
     "test": "vitest run",
     "test:package": "node e2e/run.mjs",
     "typecheck": "tsc -p .",
-    "lint:package": "publint && attw --pack . --profile node16",
-    "prepublishOnly": "npm run build"
+    "lint:package": "npm run build && publint && attw --pack . --profile node16",
+    "prepack": "npm run build"
   },
   "dependencies": {
     "ajv": "^8.20.0",

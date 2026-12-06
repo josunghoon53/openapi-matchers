@@ -1,7 +1,7 @@
 // Packs the package and runs the consumer projects in e2e/ against it, the way users install it.
 // Versions can be changed for CI: JEST_VERSION, VITEST_VERSION, TS_VERSION.
 import { execFileSync, spawnSync } from 'node:child_process';
-import { cpSync, mkdtempSync, rmSync } from 'node:fs';
+import { cpSync, mkdirSync, mkdtempSync, readdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -30,8 +30,11 @@ function check(name, ok, output) {
 }
 
 try {
-  execFileSync(npm, ['run', 'build'], { cwd: root, stdio: 'inherit' });
-  const tarball = join(workspace, execFileSync(npm, ['pack', '--silent', '--pack-destination', workspace], { cwd: root, encoding: 'utf8' }).trim().split('\n').pop());
+  // prepack builds dist and prints the build log to stdout, so take the tarball from its own folder.
+  const packDir = join(workspace, 'pack');
+  mkdirSync(packDir);
+  execFileSync(npm, ['pack', '--pack-destination', packDir], { cwd: root, stdio: 'inherit' });
+  const tarball = join(packDir, readdirSync(packDir).find((file) => file.endsWith('.tgz')));
 
   for (const name of ['shared', 'vitest', 'jest']) cpSync(join(root, 'e2e', name), join(workspace, name), { recursive: true });
 
