@@ -84,6 +84,26 @@ describe('matchOperation', () => {
     const document = { openapi: '3.1.0', paths: { '/a/{x}/{y}': { get: {} }, '/a/{x}/b': { get: {} } } };
     expect(templateOf(document, 'GET', '/a/1/b')).toBe('/a/{x}/b');
   });
+  it('prefers an equally specific template that documents the method (issue #301)', () => {
+    const document = {
+      openapi: '3.1.0',
+      paths: { '/order/{contractId}/{orderId}': { get: {} }, '/order/{orderId}/{orderItemId}': { delete: {} } },
+    };
+    expect(templateOf(document, 'DELETE', '/order/1/2')).toBe('/order/{orderId}/{orderItemId}');
+    expect(templateOf(document, 'GET', '/order/1/2')).toBe('/order/{contractId}/{orderId}');
+    expect(matchOperation(document, 'PUT', '/order/1/2', noRefs)).toEqual({
+      kind: 'method-not-allowed',
+      pathTemplate: '/order/{contractId}/{orderId}',
+      base: '',
+      allowed: ['GET'],
+    });
+  });
+
+  it('still prefers more literal segments over a template that documents the method (issue #301)', () => {
+    const document = { openapi: '3.1.0', paths: { '/a/{x}': { delete: {} }, '/a/b': { get: {} } } };
+    expect(matchOperation(document, 'DELETE', '/a/b', noRefs)).toMatchObject({ kind: 'method-not-allowed', pathTemplate: '/a/b' });
+  });
+
   it('follows a path item $ref to another file', () => {
     const split = loadSpec(fixture('split/api.yaml'));
     expect(matchOperation(split.document, 'GET', '/pets', split.resolveRef)).toMatchObject({

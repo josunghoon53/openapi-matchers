@@ -10,9 +10,10 @@ export type OperationLookup =
 
 /**
  * Finds the operation for a request. When several path templates match, the one with the most
- * literal segments wins (`/pets/mine` over `/pets/{id}`); on a tie, the first one in the spec.
- * A path item that is a `$ref` is followed with `resolveRef`. `base` is the server base path the
- * request came through ("" when it had none).
+ * literal segments wins (`/pets/mine` over `/pets/{id}`); on a tie, one that documents the
+ * request's method (issue #301), then the first one in the spec. A path item that is a `$ref` is
+ * followed with `resolveRef`. `base` is the server base path the request came through ("" when it
+ * had none).
  */
 export function matchOperation(
   document: OpenApiDocument,
@@ -23,30 +24,39 @@ export function matchOperation(
   const pathname = trimTrailingSlash(new URL(url, 'http://localhost').pathname);
   const paths = document.paths ?? {};
   const templates = Object.keys(paths);
-  let best: { template: string; base: string; literals: number } | undefined;
+  let best: Array<{ template: string; base: string }> = [];
+  let bestLiterals = -1;
 
   for (const { base, path } of requestPaths(document, url)) {
     for (const template of templates) {
       const literals = matchTemplate(template, path);
-      if (literals !== undefined && (best === undefined || literals > best.literals)) {
-        best = { template, base, literals };
+      if (literals === undefined || literals < bestLiterals) continue;
+      if (literals > bestLiterals) {
+        best = [];
+        bestLiterals = literals;
       }
+      best.push({ template, base });
     }
   }
 
-  if (best === undefined) {
+  if (best.length === 0) {
     return { kind: 'path-not-found', pathname, suggestion: closestTemplate(pathname, templates) };
   }
 
-  const pathItem = (deref(paths[best.template], resolveRef) ?? {}) as JsonObject;
-  const operation = pathItem[method.toLowerCase()];
+  const candidates = best.map(({ template, base }) => {
+    const pathItem = (deref(paths[template], resolveRef) ?? {}) as JsonObject;
+    const operation = pathItem[method.toLowerCase()];
+    return { template, base, pathItem, operation: operation !== null && typeof operation === 'object' ? (operation as JsonObject) : undefined };
+  });
+  const found = candidates.find((candidate) => candidate.operation !== undefined);
 
-  if (operation === undefined || operation === null || typeof operation !== 'object') {
+  if (found === undefined) {
+    const { template, base, pathItem } = candidates[0]!;
     const allowed = HTTP_METHODS.filter((name) => pathItem[name]).map((name) => name.toUpperCase());
-    return { kind: 'method-not-allowed', pathTemplate: best.template, base: best.base, allowed };
+    return { kind: 'method-not-allowed', pathTemplate: template, base, allowed };
   }
 
-  return { kind: 'matched', pathTemplate: best.template, base: best.base, method: method.toUpperCase(), operation };
+  return { kind: 'matched', pathTemplate: found.template, base: found.base, method: method.toUpperCase(), operation: found.operation! };
 }
 
 /**
