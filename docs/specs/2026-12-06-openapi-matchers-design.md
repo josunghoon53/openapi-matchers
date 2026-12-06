@@ -56,7 +56,13 @@ openapi-matchers/jest/global-setup     Jest globalSetup (커버리지 디렉터�
 openapi-matchers/jest/global-teardown  Jest globalTeardown (커버리지 집계)
 ```
 
-ESM과 CJS를 모두 내보낸다(원본 #265).
+ESM과 CJS를 모두 내보낸다(원본 #265). 빌드는 tsdown이 하고, 진입점마다 `.mjs`/`.cjs`와 형식별 타입 파일(`.d.mts`/`.d.cts`)을 만든다. tsup은 타입 생성에 TypeScript 컴파일러 API가 필요해서 TypeScript 7에서는 쓸 수 없었다.
+
+지원 범위:
+- Node.js 22.12 이상
+- peer 의존성(모두 선택): `vitest >=5`, `jest >=29`, `expect >=29`. Vitest 3·4는 `Matchers` 타입 매개변수가 달라 한 타입 선언으로 같이 지원할 수 없다.
+- Jest `injectGlobals: false`에서는 `setupOpenApi({ spec, expect })`로 `@jest/globals`의 `expect`를 넘긴다.
+- 공개 타입 `Spec`에는 Ajv 인스턴스를 노출하지 않는다. 스키마 컴파일은 `spec.compile`로 한다.
 
 ## 4. 핵심 엔진 모듈
 
@@ -228,7 +234,8 @@ Vitest의 `Assertion`과 Jest의 `Matchers` 인터페이스를 확장해 자동�
 | 호환성 | 원본 저장소 테스트 케이스를 옮겨 같은 통과/실패 결과 확인. MIT 출처와 라이선스 문구 유지 |
 | 실제 연동 | Express + supertest, axios, fetch, Playwright를 Vitest와 Jest 양쪽에서 실행. `@nestjs/swagger` 문서를 쓰는 Nest 예제 포함 |
 | 실전 스펙 | 공개된 대형 OpenAPI 스펙 몇 개를 로딩하고 검증해 오류 없이 동작하는지 확인 |
-| CI | 지원 중인 Node LTS 버전들 × Jest·Vitest 최신 메이저 버전들 |
+| 패키지 | `npm pack`으로 묶은 패키지를 Vitest·Jest 사용자 프로젝트에 설치해 매처, 커버리지, `failOnUncovered`, `injectGlobals: false`, `skipLibCheck: false` 타입 검사를 확인(`npm run test:package`) |
+| CI | Node 22·24·26 단위 테스트 × Jest 29·30 패키지 검사 |
 
 README에는 회귀 테스트로 해결한 원본 이슈 목록을 링크와 함께 적는다.
 
