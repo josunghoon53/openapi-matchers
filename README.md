@@ -18,10 +18,15 @@ documented schema:
 expected GET /pets/2 → 200 to satisfy the API spec
 
   $.name  is required but missing
+          at openapi.yaml#/components/schemas/Pet
   $.id    must be integer, received "two" (string)
+          at openapi.yaml#/components/schemas/Pet/properties/id
 
   spec: openapi.yaml#/paths/~1pets~1{petId}/get/responses/200/content/application~1json
 ```
+
+Each error names the schema that rejected the value, and the spec file is named by its path from the
+working directory, so the message alone says which file and which schema to look at.
 
 It is a successor to [jest-openapi](https://github.com/openapi-library/OpenAPIValidators), which is
 no longer maintained. The matcher names and arguments are the same, so most test files keep working:

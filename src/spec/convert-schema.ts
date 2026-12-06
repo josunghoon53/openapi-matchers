@@ -103,8 +103,15 @@ function makeNullable(schema: Record<string, unknown>): void {
   wrapInAnyOfNull(schema);
 }
 
+/**
+ * Schemas that conversion wrapped in `anyOf: [original, { type: 'null' }]`. The original's keywords
+ * are still at the wrapper's place in the file, so a message shows them there.
+ */
+export const nullableWrappers = new WeakSet<object>();
+
 function wrapInAnyOfNull(schema: Record<string, unknown>): void {
   const original = { ...schema };
   for (const key of Object.keys(schema)) delete schema[key];
   schema.anyOf = [original, { type: 'null' }];
+  nullableWrappers.add(schema);
 }

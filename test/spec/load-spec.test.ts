@@ -12,7 +12,7 @@ describe('loadSpec', () => {
     const spec = loadSpec(fixture('petstore-30.yaml'));
 
     expect(spec.version).toBe('3.0');
-    expect(spec.name).toBe('petstore-30.yaml');
+    expect(spec.name).toBe('test/fixtures/petstore-30.yaml');
     expect(Object.keys(spec.document.paths ?? {})).toContain('/pets/{petId}');
   });
 

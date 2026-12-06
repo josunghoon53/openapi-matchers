@@ -39,14 +39,14 @@ describe('coverage in Vitest watch mode', { timeout: 30_000 }, () => {
     const run = runWatch();
 
     expect(run.status, run.stdout).toBe(0);
-    expect(run.steps[0]).toContain('OpenAPI coverage (petstore-30.yaml): 2/10 documented responses tested in this run (4 test files)');
+    expect(run.steps[0]).toContain('OpenAPI coverage (../petstore-30.yaml): 2/10 documented responses tested in this run (4 test files)');
     expect(run.reports[0].specs[0].covered).toEqual([getPets, getPet]);
 
     // Only pets.check.ts ran again: the report is about that file, not what earlier runs checked.
-    expect(run.steps[1]).toContain('OpenAPI coverage (petstore-30.yaml): 1/10 documented responses tested in this run (1 test file)');
+    expect(run.steps[1]).toContain('OpenAPI coverage (../petstore-30.yaml): 1/10 documented responses tested in this run (1 test file)');
     expect(run.reports[1].specs[0].covered).toEqual([getPets]);
 
-    expect(run.steps[2]).toContain('OpenAPI coverage (petstore-30.yaml): 2/10 documented responses tested in this run (4 test files)');
+    expect(run.steps[2]).toContain('OpenAPI coverage (../petstore-30.yaml): 2/10 documented responses tested in this run (4 test files)');
     expect(run.reports[2].specs[0].covered).toEqual([getPets, getPet]);
 
     // A cancelled run leaves the last report as it was.

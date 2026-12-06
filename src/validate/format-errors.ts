@@ -6,6 +6,8 @@ export interface FormattedError {
   /** JSON pointer into the checked value, "" for the value itself. */
   instancePath: string;
   message: string;
+  /** Where the schema that rejected the value is in the spec, when it is part of the spec. */
+  schemaPointer?: string;
 }
 
 type Schema = Record<string, any>;
@@ -44,13 +46,22 @@ function formatErrors(spec: Spec, errors: ErrorObject[], options: FormatContext,
     if (compositions.some(({ error: composition }) => composition === error)) {
       result.push(...formatCompositionError(spec, error, options, prefix));
     } else if (branchIndex === -1) {
-      result.push(formatError(spec, error, options, prefix));
+      result.push(withLocation(spec, error, formatError(spec, error, options, prefix)));
     } else {
       branchErrors.splice(branchIndex, 1);
     }
   }
 
   return dedupe(result);
+}
+
+/**
+ * Adds where the rejecting schema is. Ajv's schemaPath cannot tell this, because it starts again at
+ * each compiled $ref; the schema object itself (parentSchema, kept by `verbose`) is looked up instead.
+ */
+function withLocation(spec: Spec, error: ErrorObject, formatted: FormattedError): FormattedError {
+  const schemaPointer = spec.locate(error.parentSchema);
+  return schemaPointer === undefined ? formatted : { ...formatted, schemaPointer };
 }
 
 /**
@@ -98,11 +109,11 @@ function formatCompositionError(spec: Spec, error: ErrorObject, options: FormatC
 
   if (error.keyword === 'oneOf' && passing) {
     const names = passing.map((index) => branchName(branches[index], error.keyword, index));
-    return [{ instancePath, message: `matches more than one oneOf schema (${names.join(', ')}); it must match exactly one` }];
+    return [withLocation(spec, error, { instancePath, message: `matches more than one oneOf schema (${names.join(', ')}); it must match exactly one` })];
   }
 
   if (branches.length === 0) {
-    return [{ instancePath, message: `must match a schema in ${error.keyword}` }];
+    return [withLocation(spec, error, { instancePath, message: `must match a schema in ${error.keyword}` })];
   }
 
   // `anyOf: [schema, { type: 'null' }]` is how a nullable schema reads (also after 3.0 conversion).
@@ -119,10 +130,10 @@ function formatCompositionError(spec: Spec, error: ErrorObject, options: FormatC
   validate(error.data);
 
   return [
-    {
+    withLocation(spec, error, {
       instancePath,
       message: `does not match any ${error.keyword} schema; closest is ${branchName(branches[index], error.keyword, index)}`,
-    },
+    }),
     ...formatErrors(spec, validate.errors ?? [], options, instancePath),
   ];
 }

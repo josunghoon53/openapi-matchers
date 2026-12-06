@@ -15,7 +15,7 @@ export type OpenApiVersion = '3.0' | '3.1';
 
 export interface Spec {
   readonly version: OpenApiVersion;
-  /** File name shown in error messages, or "spec" for an object. */
+  /** The spec file's path relative to the working directory, as error messages show it, or "spec" for an object. */
   readonly name: string;
   /** Ajv key of the root document. Every `$ref` in the spec is absolute and starts with a key like this. */
   readonly rootKey: string;
@@ -27,6 +27,8 @@ export interface Spec {
    * `ajv.compile`: a schema with its own `$id` is already registered and cannot be compiled again.
    */
   compile(schema: object): ValidateFunction;
+  /** Where a schema object of the spec is, as "openapi.yaml#/components/schemas/Pet", or undefined. */
+  locate(schema: unknown): string | undefined;
 }
 
 export interface NormalizedResponse {
@@ -50,6 +52,11 @@ export interface ValidationError {
   message: string;
   /** Where in the spec the response is documented, for example "openapi.yaml#/paths/~1pets/get/responses/200". */
   specPointer: string;
+  /**
+   * For a body error, the schema that rejected the value, when it is one the spec reaches through a
+   * `$ref`: for example "openapi.yaml#/components/schemas/Pet/properties/id".
+   */
+  schemaPointer?: string;
 }
 
 export interface OperationMatch {

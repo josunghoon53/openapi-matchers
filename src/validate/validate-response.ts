@@ -5,7 +5,7 @@ import { deref, derefChain } from '../spec/deref.js';
 import { toDisplayPath, toPointer } from '../spec/pointer.js';
 import type { OperationMatch, Spec, ValidateOptions, ValidationError, ValidationResult } from '../types.js';
 import { findUndocumentedProperties } from './find-undocumented.js';
-import { formatAjvErrors } from './format-errors.js';
+import { formatAjvErrors, type FormattedError } from './format-errors.js';
 import { selectContent, selectResponse } from './select-response.js';
 
 /**
@@ -78,8 +78,8 @@ export function validateResponse(spec: Spec, response: unknown, options: Validat
     return success(match);
   }
 
-  const errors = checkValue(spec, content.schema, res.body, options).map(({ instancePath, message }) =>
-    error(spec, 'body', schemaPath, message, instancePath),
+  const errors = checkValue(spec, content.schema, res.body, options).map(({ instancePath, message, schemaPointer }) =>
+    error(spec, 'body', schemaPath, message, instancePath, schemaPointer),
   );
 
   return errors.length > 0 ? failure(errors, match) : success(match);
@@ -91,7 +91,7 @@ export function checkValue(
   schema: unknown,
   value: unknown,
   options: ValidateOptions,
-): Array<{ instancePath: string; message: string }> {
+): FormattedError[] {
   const validate = spec.compile(schema as object);
   const errors = validate(value) ? [] : formatAjvErrors(spec, validate.errors ?? [], { schema, strict: options.strict });
 
@@ -133,8 +133,17 @@ export function error(
   specPath: string[],
   message: string,
   instancePath = '',
+  schemaPointer?: string,
 ): ValidationError {
-  return { kind, instancePath: toDisplayPath(instancePath), message, specPointer: `${spec.name}${toPointer(specPath)}` };
+  const specPointer = `${spec.name}${toPointer(specPath)}`;
+  return {
+    kind,
+    instancePath: toDisplayPath(instancePath),
+    message,
+    specPointer,
+    // The schema in components.schemas that toSatisfySchemaInApiSpec checks is named once, by specPointer.
+    ...(schemaPointer === undefined || schemaPointer === specPointer ? {} : { schemaPointer }),
+  };
 }
 
 const success = (match: OperationMatch): ValidationResult => ({ ok: true, errors: [], match });

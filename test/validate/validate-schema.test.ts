@@ -13,7 +13,7 @@ describe('validateSchema', () => {
 
   it('reports errors with the component location', () => {
     expect(validateSchema(spec, { id: 1 }, 'Pet').errors).toEqual([
-      { kind: 'body', instancePath: '$.name', message: 'is required but missing', specPointer: 'petstore-30.yaml#/components/schemas/Pet' },
+      { kind: 'body', instancePath: '$.name', message: 'is required but missing', specPointer: 'test/fixtures/petstore-30.yaml#/components/schemas/Pet' },
     ]);
   });
 
@@ -22,7 +22,7 @@ describe('validateSchema', () => {
   });
 
   it('throws for an unknown schema name', () => {
-    expect(() => validateSchema(spec, {}, 'Nope')).toThrow('Schema "Nope" is not in components.schemas of petstore-30.yaml. Available schemas: Pet, Error');
+    expect(() => validateSchema(spec, {}, 'Nope')).toThrow('Schema "Nope" is not in components.schemas of test/fixtures/petstore-30.yaml. Available schemas: Pet, Error');
   });
   it('checks a 3.1 component schema that has its own $id', () => {
     const spec31 = loadSpec({

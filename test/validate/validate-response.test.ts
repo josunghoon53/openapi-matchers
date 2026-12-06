@@ -55,10 +55,10 @@ describe('validateResponse', () => {
 
     expect(result.ok).toBe(false);
     expect(result.errors).toEqual([
-      { kind: 'body', instancePath: '$.name', message: 'is required but missing', specPointer: 'petstore-30.yaml#/paths/~1pets~1{petId}/get/responses/200/content/application~1json' },
-      { kind: 'body', instancePath: '$.id', message: 'must be integer, received "one" (string)', specPointer: 'petstore-30.yaml#/paths/~1pets~1{petId}/get/responses/200/content/application~1json' },
-      { kind: 'body', instancePath: '$.owner.name', message: 'is required but missing', specPointer: 'petstore-30.yaml#/paths/~1pets~1{petId}/get/responses/200/content/application~1json' },
-      { kind: 'body', instancePath: '$.owner.friend.name', message: 'is required but missing', specPointer: 'petstore-30.yaml#/paths/~1pets~1{petId}/get/responses/200/content/application~1json' },
+      { kind: 'body', instancePath: '$.name', message: 'is required but missing', specPointer: 'test/fixtures/petstore-30.yaml#/paths/~1pets~1{petId}/get/responses/200/content/application~1json', schemaPointer: 'test/fixtures/petstore-30.yaml#/components/schemas/Pet' },
+      { kind: 'body', instancePath: '$.id', message: 'must be integer, received "one" (string)', specPointer: 'test/fixtures/petstore-30.yaml#/paths/~1pets~1{petId}/get/responses/200/content/application~1json', schemaPointer: 'test/fixtures/petstore-30.yaml#/components/schemas/Pet/properties/id' },
+      { kind: 'body', instancePath: '$.owner.name', message: 'is required but missing', specPointer: 'test/fixtures/petstore-30.yaml#/paths/~1pets~1{petId}/get/responses/200/content/application~1json', schemaPointer: 'test/fixtures/owner.yaml#' },
+      { kind: 'body', instancePath: '$.owner.friend.name', message: 'is required but missing', specPointer: 'test/fixtures/petstore-30.yaml#/paths/~1pets~1{petId}/get/responses/200/content/application~1json', schemaPointer: 'test/fixtures/owner.yaml#' },
     ]);
   });
 
@@ -73,7 +73,7 @@ describe('validateResponse', () => {
 
   it('reports a path that is not in the spec, with a suggestion', () => {
     expect(validateResponse(spec, response({ url: '/petz/1' })).errors).toEqual([
-      { kind: 'path', instancePath: '$', message: 'GET /petz/1 is not in the spec. Did you mean /pets/{petId}?', specPointer: 'petstore-30.yaml#/paths' },
+      { kind: 'path', instancePath: '$', message: 'GET /petz/1 is not in the spec. Did you mean /pets/{petId}?', specPointer: 'test/fixtures/petstore-30.yaml#/paths' },
     ]);
   });
 

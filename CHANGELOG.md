@@ -4,6 +4,20 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Changed
+
+- Failure messages name the spec file by its path from the working directory (`api/openapi.yaml`)
+  instead of its file name only, so two specs with the same file name can be told apart. The same name
+  is used in the coverage report and in `ValidationError.specPointer`.
+
+### Added
+
+- Each body error in a failure message is followed by the schema that rejected the value, such as
+  `at openapi.yaml#/components/schemas/Pet/properties/id`, also when it was reached through a `$ref`
+  or is in another file. `validateResponse()` returns it as `ValidationError.schemaPointer`.
+
 ## [0.1.0] - 2026-12-07
 
 First release.
@@ -21,4 +35,5 @@ First release.
 - `validateResponse()` for use without a test runner.
 - Fixes for 13 open jest-openapi issues, each with a regression test (see the README).
 
+[Unreleased]: https://github.com/josunghoon53/openapi-matchers/compare/v0.1.0...HEAD
 [0.1.0]: https://github.com/josunghoon53/openapi-matchers/releases/tag/v0.1.0

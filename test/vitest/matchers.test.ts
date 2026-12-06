@@ -46,9 +46,11 @@ describe('toSatisfyApiSpec (Vitest)', () => {
         'expected GET /pets/1 → 200 to satisfy the API spec',
         '',
         '  $.name  is required but missing',
+        '          at test/fixtures/petstore-30.yaml#/components/schemas/Pet',
         '  $.id    must be integer, received "x" (string)',
+        '          at test/fixtures/petstore-30.yaml#/components/schemas/Pet/properties/id',
         '',
-        '  spec: petstore-30.yaml#/paths/~1pets~1{petId}/get/responses/200/content/application~1json',
+        '  spec: test/fixtures/petstore-30.yaml#/paths/~1pets~1{petId}/get/responses/200/content/application~1json',
       ].join('\n'),
     );
   });
@@ -131,7 +133,7 @@ describe('toSatisfySchemaInApiSpec (Vitest)', () => {
         '',
         '  $.name  is required but missing',
         '',
-        '  spec: petstore-30.yaml#/components/schemas/Pet',
+        '  spec: test/fixtures/petstore-30.yaml#/components/schemas/Pet',
       ].join('\n'),
     );
   });

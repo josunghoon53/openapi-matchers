@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { loadSpec } from '../../src/spec/load-spec.js';
-import { formatAjvErrors } from '../../src/validate/format-errors.js';
+import { formatAjvErrors, type FormattedError } from '../../src/validate/format-errors.js';
 import { fixture } from '../helpers.js';
 
 const spec = loadSpec({
@@ -101,11 +101,14 @@ const spec = loadSpec({
 const HINT =
   'is not allowed by the schema (additionalProperties: false in an allOf member also rejects the properties of the other members; use strict: true, or unevaluatedProperties: false in OpenAPI 3.1, instead)';
 
+/** The path and message of each error; where the schema is has tests of its own. */
+const withoutLocations = (errors: FormattedError[]) => errors.map(({ instancePath, message }) => ({ instancePath, message }));
+
 const errorsFor = (schemaName: string, value: unknown, strict = false) => {
   const schema = spec.document.components?.schemas[schemaName];
   const validate = spec.compile(schema);
   validate(value);
-  return formatAjvErrors(spec, validate.errors ?? [], { schema, strict });
+  return withoutLocations(formatAjvErrors(spec, validate.errors ?? [], { schema, strict }));
 };
 
 describe('formatAjvErrors', () => {
@@ -189,7 +192,7 @@ describe('formatAjvErrors', () => {
     });
     const validate = spec30.compile(spec30.document.components?.schemas.Pet);
     validate({ kind: 'Cat', meow: 'x' });
-    expect(formatAjvErrors(spec30, validate.errors ?? [])).toEqual(expected);
+    expect(withoutLocations(formatAjvErrors(spec30, validate.errors ?? []))).toEqual(expected);
   });
 
   it('formats two independent oneOfs at the same path', () => {
@@ -305,11 +308,66 @@ describe('formatAjvErrors', () => {
     const fileSpec = loadSpec(fixture('discriminator/api.yaml'));
     const validate = fileSpec.compile(fileSpec.document.components?.schemas.Pet);
     validate({ petType: 'cat' });
-    expect(formatAjvErrors(fileSpec, validate.errors ?? [])).toEqual([
+    expect(withoutLocations(formatAjvErrors(fileSpec, validate.errors ?? []))).toEqual([
       { instancePath: '', message: 'does not match any oneOf schema; closest is cat.yaml' },
       { instancePath: '/name', message: 'is required but missing' },
       { instancePath: '/meow', message: 'is required but missing' },
       { instancePath: '/lives', message: 'is required but missing' },
     ]);
+  });
+
+  describe('where the rejecting schema is', () => {
+    it('names the schema in components that a $ref led to', () => {
+      const schema = { type: 'object', properties: { owner: { $ref: `${spec.rootKey}#/components/schemas/Owner` } } };
+      const validate = spec.compile(schema);
+      validate({ owner: {} });
+
+      expect(formatAjvErrors(spec, validate.errors ?? [], { schema })).toEqual([
+        { instancePath: '/owner/a', message: 'is required but missing', schemaPointer: 'spec#/components/schemas/Owner' },
+        { instancePath: '/owner/b', message: 'is required but missing', schemaPointer: 'spec#/components/schemas/Owner' },
+      ]);
+    });
+
+    it('names a 3.0 nullable schema by its place in the file, not by the anyOf that conversion wrapped it in', () => {
+      const spec30 = loadSpec({
+        openapi: '3.0.3',
+        info: { title: 't', version: '1' },
+        paths: {},
+        components: {
+          schemas: {
+            Base: { type: 'object' },
+            Pet: { nullable: true, allOf: [{ $ref: '#/components/schemas/Base' }], required: ['name'] },
+          },
+        },
+      });
+      const schema = spec30.document.components?.schemas.Pet;
+      const validate = spec30.compile(schema);
+      validate({});
+
+      expect(formatAjvErrors(spec30, validate.errors ?? [], { schema })).toEqual([
+        { instancePath: '/name', message: 'is required but missing', schemaPointer: 'spec#/components/schemas/Pet' },
+      ]);
+    });
+
+    it('leaves it out for a schema that is not part of the spec', () => {
+      const schema = { type: 'object', required: ['name'] };
+      const validate = spec.compile(schema);
+      validate({});
+
+      expect(formatAjvErrors(spec, validate.errors ?? [], { schema })).toEqual([{ instancePath: '/name', message: 'is required but missing' }]);
+    });
+
+    it('names a schema in another file by its path from the working directory', () => {
+      const fileSpec = loadSpec(fixture('discriminator/api.yaml'));
+      const validate = fileSpec.compile(fileSpec.document.components?.schemas.Pet);
+      validate({ petType: 'cat' });
+
+      expect(formatAjvErrors(fileSpec, validate.errors ?? []).map((error) => error.schemaPointer)).toEqual([
+        'test/fixtures/discriminator/api.yaml#/components/schemas/Pet',
+        'test/fixtures/discriminator/cat.yaml#',
+        'test/fixtures/discriminator/cat.yaml#',
+        'test/fixtures/discriminator/cat.yaml#',
+      ]);
+    });
   });
 });

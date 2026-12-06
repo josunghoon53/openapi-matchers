@@ -53,7 +53,7 @@ describe('coverage with a real Vitest run', () => {
     const report = JSON.parse(readFileSync(run.output, 'utf8'));
 
     expect(run.status).toBe(0);
-    expect(run.stdout).toContain('OpenAPI coverage (petstore-30.yaml): 2/10 documented responses tested');
+    expect(run.stdout).toContain('OpenAPI coverage (../petstore-30.yaml): 2/10 documented responses tested');
     expect(report.specs[0].covered).toEqual([
       { path: '/pets', method: 'GET', status: '200' },
       { path: '/pets/{petId}', method: 'GET', status: '200' },

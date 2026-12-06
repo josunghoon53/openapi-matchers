@@ -1,5 +1,5 @@
 import { existsSync, readFileSync } from 'node:fs';
-import { basename, resolve } from 'node:path';
+import { isAbsolute, relative, resolve, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 import Ajv2020 from 'ajv/dist/2020.js';
@@ -8,7 +8,7 @@ import addFormats from 'ajv-formats';
 import { parse as parseYaml } from 'yaml';
 
 import type { OpenApiDocument, OpenApiVersion, Spec } from '../types.js';
-import { convertOpenApi30Schemas } from './convert-schema.js';
+import { convertOpenApi30Schemas, nullableWrappers } from './convert-schema.js';
 import { getByPointer } from './pointer.js';
 
 /** Ajv key of a spec that was passed as an object. */
@@ -31,7 +31,7 @@ export function loadSpec(source: string | object): Spec {
     const path = resolve(source);
     if (!existsSync(path)) throw new SpecError(`OpenAPI file not found: ${path}`);
     rootKey = fileKey(pathToFileURL(path).href);
-    name = basename(path);
+    name = displayPath(path);
     root = parseFile(path);
   } else {
     rootKey = OBJECT_ROOT_KEY;
@@ -84,6 +84,8 @@ export function loadSpec(source: string | object): Spec {
   }
 
   const idOfSchema = new Map([...context.ids].map(([uri, schema]) => [schema as object, uri]));
+  // Built on the first failure only: a passing run never walks the spec.
+  let locations: Map<object, string> | undefined;
 
   return {
     version,
@@ -96,7 +98,36 @@ export function loadSpec(source: string | object): Spec {
       return getByPointer(context.files.get(file) ?? context.ids.get(file), hash === -1 ? '' : ref.slice(hash + 1));
     },
     compile: (schema) => compileSchema(ajv, schema, idOfSchema.get(schema)),
+    locate: (schema) => {
+      if (schema === null || typeof schema !== 'object') return undefined;
+      locations ??= indexLocations(context.files, rootKey, name);
+      return locations.get(schema);
+    },
   };
+}
+
+/**
+ * Where each object of the loaded files is, as "openapi.yaml#/components/schemas/Pet". The objects
+ * are the ones Ajv compiled, so an error's parentSchema is found here by identity.
+ */
+function indexLocations(files: ReadonlyMap<string, unknown>, rootKey: string, rootName: string): Map<object, string> {
+  const locations = new Map<object, string>();
+
+  const walk = (node: unknown, at: string): void => {
+    if (node === null || typeof node !== 'object' || locations.has(node)) return;
+    locations.set(node, at);
+    if (nullableWrappers.has(node)) {
+      const original = (node as { anyOf: unknown[] }).anyOf[0];
+      if (original !== null && typeof original === 'object') locations.set(original, at);
+    }
+    for (const [key, value] of Object.entries(node)) walk(value, `${at}/${key.replace(/~/g, '~0').replace(/\//g, '~1')}`);
+  };
+
+  for (const [key, file] of files) {
+    const label = key === rootKey ? rootName : key.startsWith('file:') ? displayPath(fileURLToPath(key)) : key;
+    walk(file, `${label}#`);
+  }
+  return locations;
 }
 
 // OpenAPI allows any `format` string, so an unknown one is ignored without a warning for each schema.
@@ -323,6 +354,15 @@ function absoluteRef(ref: string, base: string): string {
   }
 
   return fileKey(absolute.href);
+}
+
+/**
+ * A file's path as messages show it: relative to the working directory, with "/" on every platform,
+ * so that it tells two specs with the same file name apart. A file elsewhere keeps its full path.
+ */
+export function displayPath(path: string): string {
+  const shown = relative(process.cwd(), path);
+  return (shown === '' || isAbsolute(shown) ? path : shown).split(sep).join('/');
 }
 
 /**
