@@ -42,3 +42,15 @@ jobs:
       - run: npm run test:package
         env:
           JEST_VERSION: ${{ matrix.jest }}
+
+  examples:
+    name: Examples (Node 22)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run test:examples
