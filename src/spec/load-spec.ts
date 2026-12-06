@@ -51,7 +51,7 @@ export function loadSpec(source: string | object): Spec {
     for (const file of files.values()) convertOpenApi30Schemas(file);
   }
 
-  const ajv = new Ajv2020({ strict: false, allErrors: true, validateSchema: false, verbose: true });
+  const ajv = new Ajv2020({ strict: false, allErrors: true, validateSchema: false, verbose: true, logger: quietFormatsLogger });
   addFormats(ajv);
   for (const [key, file] of files) ajv.addSchema(file as object, key);
 
@@ -68,6 +68,15 @@ export function loadSpec(source: string | object): Spec {
     compile: (schema) => compileSchema(ajv, schema),
   };
 }
+
+// OpenAPI allows any `format` string, so an unknown one is ignored without a warning for each schema.
+const quietFormatsLogger = {
+  log: console.log,
+  warn: (...args: unknown[]) => {
+    if (!String(args[0]).startsWith('unknown format')) console.warn(...args);
+  },
+  error: console.error,
+};
 
 /** Ajv registered every schema with an `$id` while adding the files, so those are looked up by id. */
 function compileSchema(ajv: Ajv2020, schema: object): ValidateFunction {

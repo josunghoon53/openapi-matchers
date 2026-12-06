@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { loadSpec, SpecError } from '../../src/spec/load-spec.js';
 import { fixture } from '../helpers.js';
@@ -141,5 +141,21 @@ describe('loadSpec', () => {
       expect(spec.compile(schemas.Wrapper)({ tagged: { tag: 'a' } })).toBe(false);
       expect(spec.compile(schemas.Wrapper)({ tagged: { tag: 'ab' } })).toBe(true);
     });
+  });
+
+  it('ignores unknown formats quietly and still checks known ones', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+    try {
+      const spec = loadSpec({ openapi: '3.1.0', components: { schemas: { A: { type: 'string', format: 'phone' }, B: { type: 'string', format: 'email' } } } });
+
+      expect(spec.compile(spec.document.components?.schemas.A)('anything')).toBe(true);
+      expect(spec.compile(spec.document.components?.schemas.B)('not an email')).toBe(false);
+      expect(warn).not.toHaveBeenCalled();
+      expect(log).not.toHaveBeenCalled();
+    } finally {
+      warn.mockRestore();
+      log.mockRestore();
+    }
   });
 });
