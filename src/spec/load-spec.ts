@@ -43,6 +43,7 @@ export function loadSpec(source: string | object): Spec {
 
   const document = files.get(rootKey) as OpenApiDocument;
   const version = detectVersion(document, name);
+  checkTopLevel(document, name);
 
   if (version === '3.0') {
     for (const file of files.values()) convertOpenApi30Schemas(file);
@@ -158,4 +159,33 @@ function detectVersion(document: OpenApiDocument | undefined, name: string): Ope
   throw new SpecError(
     `${name} has no supported "openapi" version (found ${JSON.stringify(version)}). openapi-matchers supports OpenAPI 3.0 and 3.1.`,
   );
+}
+
+// Fixed fields of the OpenAPI Object in each version. Anything else at the top level must start with `x-`.
+const FIELDS_30 = ['openapi', 'info', 'servers', 'paths', 'components', 'security', 'tags', 'externalDocs'];
+const FIELDS_31 = [...FIELDS_30, 'jsonSchemaDialect', 'webhooks'];
+const FIELDS_32 = [...FIELDS_31, '$self'];
+
+/**
+ * Checks only the top level, so that a spec which is broken there fails at load time
+ * instead of with confusing errors later. `info` is not required: minimal specs often leave it out.
+ */
+function checkTopLevel(document: OpenApiDocument, name: string): void {
+  const openapi = document.openapi;
+  const fields = /^3\.0\./.test(openapi) ? FIELDS_30 : /^3\.1\./.test(openapi) ? FIELDS_31 : FIELDS_32;
+
+  for (const key of Object.keys(document)) {
+    if (!fields.includes(key) && !key.startsWith('x-')) {
+      throw new SpecError(`${name} has an unknown top-level field "${key}", which OpenAPI ${openapi} does not allow.`);
+    }
+  }
+
+  const isObject = (value: unknown) => value !== null && typeof value === 'object' && !Array.isArray(value);
+  const record = document as Record<string, unknown>;
+
+  if (fields === FIELDS_30) {
+    if (!isObject(record.paths)) throw new SpecError(`${name} has no "paths" object, which OpenAPI 3.0 requires.`);
+  } else if (!['paths', 'components', 'webhooks'].some((key) => isObject(record[key]))) {
+    throw new SpecError(`${name} needs at least one of "paths", "components" or "webhooks".`);
+  }
 }

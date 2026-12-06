@@ -60,4 +60,33 @@ describe('loadSpec', () => {
   it('rejects a reference to another file in an object spec', () => {
     expect(() => loadSpec({ openapi: '3.1.0', components: { schemas: { A: { $ref: './a.yaml' } } } })).toThrow(/file path/);
   });
+
+  describe('top-level structure', () => {
+    it('rejects a 3.0 document without paths', () => {
+      expect(() => loadSpec({ openapi: '3.0.0' })).toThrow(/"paths"/);
+      expect(() => loadSpec({ openapi: '3.0.3', paths: [] })).toThrow(SpecError);
+    });
+
+    it('accepts a 3.1 document with only components or webhooks, and rejects one with none of them', () => {
+      expect(() => loadSpec({ openapi: '3.1.0', components: {} })).not.toThrow();
+      expect(() => loadSpec({ openapi: '3.1.0', webhooks: {} })).not.toThrow();
+      expect(() => loadSpec({ openapi: '3.1.0', info: { title: 't', version: '1' } })).toThrow(/"paths", "components" or "webhooks"/);
+    });
+
+    it('does not require info', () => {
+      expect(() => loadSpec({ openapi: '3.0.3', paths: {} })).not.toThrow();
+    });
+
+    it('rejects an unknown top-level field, but accepts x- extensions', () => {
+      expect(() => loadSpec({ openapi: '3.0.3', paths: {}, invalidField: {} })).toThrow(/"invalidField"/);
+      expect(() => loadSpec({ openapi: '3.0.3', paths: {}, 'x-internal': true })).not.toThrow();
+    });
+
+    it('checks top-level fields against the document version', () => {
+      expect(() => loadSpec({ openapi: '3.0.3', paths: {}, webhooks: {} })).toThrow(/"webhooks"/);
+      expect(() => loadSpec({ openapi: '3.1.0', paths: {}, webhooks: {}, jsonSchemaDialect: 'x' })).not.toThrow();
+      expect(() => loadSpec({ openapi: '3.1.0', paths: {}, $self: 'https://e.com/api' })).toThrow(/"\$self"/);
+      expect(() => loadSpec({ openapi: '3.2.0', paths: {}, $self: 'https://e.com/api' })).not.toThrow();
+    });
+  });
 });
