@@ -232,7 +232,46 @@ Not tested:
 ```
 
 A response counts as tested once a check reaches its documented status code, whether the check
-passes or not. Coverage is meant for single runs such as `vitest run`; watch mode is not supported yet.
+passes or not.
+
+If a Vitest run is cancelled before all tests ran (Ctrl+C in the terminal, `--bail`), no report
+is written and `failOnUncovered` does not apply; a line says why. A report from an earlier run
+stays as it was. Jest does not tell the global teardown that a run stopped early (`--bail`, or a
+watch run cut short by a new change), so there the report covers the tests that finished.
+
+When the process is stopped (Ctrl+C, `SIGINT`, `SIGTERM`) or crashes, the temporary directory the
+workers write to is removed. `SIGKILL` cannot be caught and leaves it in the system temp directory.
+
+### Watch mode
+
+Each run in watch mode reports only the tests that ran in it. When a change reruns one test file,
+the summary and `openapi-coverage.json` cover that file, and the summary says how many test files
+ran. Results from earlier runs are not added in: they may come from tests that have since changed
+or been deleted, so a total built from them could count responses that no test checks any more.
+Vitest's own code coverage also starts over on each rerun by default (`coverage.cleanOnRerun`).
+Run every test (`a` in the watch prompt) for the full picture.
+
+`failOnUncovered` applies to single runs only. In watch mode the summary prints the number of
+untested responses instead of failing, so the watcher keeps running.
+
+Vitest runs the global setup once for the whole watch session and its teardown only on exit, so
+watch mode needs a reporter to see each run end. Add it next to the default reporter:
+
+```ts
+// vitest.config.ts
+test: {
+  setupFiles: ['./test/openapi.setup.ts'],
+  globalSetup: ['openapi-matchers/vitest/global'],
+  reporters: ['default', 'openapi-matchers/vitest/reporter'],
+}
+```
+
+Without it, watch mode prints a hint and no coverage. Reporters given on the command line
+(`--reporter`) replace the ones in the config, so add it there too. `vitest run` reports from the
+global teardown and does not need the reporter.
+
+Jest runs the global setup and teardown for every run in `--watch` and `--watchAll`, so nothing
+else is needed.
 
 ## Without a test runner
 
