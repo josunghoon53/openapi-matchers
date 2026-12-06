@@ -135,6 +135,31 @@ keys (it fails because it has no `paths`).
   of `''` or an empty Buffer counts as no body, as it does for supertest and axios, so it fails
   against a response that documents a body.
 
+## Examples
+
+Small projects to copy from. Each one has checks that pass and checks that catch a response that
+breaks the spec (`.not.toSatisfyApiSpec()` and the failure message).
+
+- [examples/express](examples/express): an Express app checked with supertest, axios, fetch
+  (`fromFetch`) and Playwright's API client (`fromPlaywright`), under Vitest (`vitest/`) and Jest
+  (`jest/`). Playwright uses `request.newContext()` from `playwright-core`, which sends plain HTTP
+  requests, so no browser is downloaded.
+- [examples/nest](examples/nest): a NestJS app. The spec is the document `@nestjs/swagger` builds from
+  the decorators (`SwaggerModule.createDocument`), passed to `setupOpenApi({ spec })` as an object.
+  It runs on Vitest with SWC, the setup NestJS 12 recommends. NestJS 12 packages are ESM only, and Jest
+  loads them only on Node.js 24.9 or later.
+
+With NestJS, keep in mind:
+
+- An endpoint without a response decorator, such as `@ApiOkResponse({ type: PetDto })`, is documented
+  without a body, so its body is not checked. `strict` fails on it.
+- Express sends a returned string as `text/html`, while `@ApiOkResponse({ type: String })` documents
+  `application/json`, so the check fails. Add `@Header('Content-Type', 'text/plain')` and
+  `@ApiProduces('text/plain')`.
+- Build the document from an app set up like the real one: a global prefix or versioning changes the paths.
+
+The examples run against the packed package with `npm run test:examples`.
+
 ## Options
 
 ```ts
