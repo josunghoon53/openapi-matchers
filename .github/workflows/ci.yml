@@ -24,6 +24,21 @@ jobs:
       - run: npm test
       - run: npm run lint:package
 
+  windows:
+    name: Windows (Node 22, Jest 30)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+      # Packs the package and runs the e2e projects; the signal checks are skipped on Windows.
+      - run: npm run test:package
+
   package:
     name: Packed package (Node ${{ matrix.node }}, Jest ${{ matrix.jest }})
     runs-on: ubuntu-latest
