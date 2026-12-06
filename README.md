@@ -14,16 +14,7 @@ expect(user).toSatisfySchemaInApiSpec('User');
 A test fails when the response is not documented in the spec or its body does not match the
 documented schema:
 
-```
-expected GET /pets/2 → 200 to satisfy the API spec
-
-  $.name  is required but missing
-          at openapi.yaml#/components/schemas/Pet
-  $.id    must be integer, received "two" (string)
-          at openapi.yaml#/components/schemas/Pet/properties/id
-
-  spec: openapi.yaml#/paths/~1pets~1{petId}/get/responses/200/content/application~1json
-```
+<img src="docs/images/failure-message.png" width="760" alt="A failing Vitest test: GET /pets/2 does not satisfy the API spec. $.name is required but missing, at openapi.yaml#/components/schemas/Pet. $.id must be integer, received &quot;two&quot; (string), at openapi.yaml#/components/schemas/Pet/properties/id. $.tag must be string, received 7 (number), at openapi.yaml#/components/schemas/Pet/properties/tag.">
 
 Each error names the schema that rejected the value, and the spec file is named by its path from the
 working directory, so the message alone says which file and which schema to look at.
