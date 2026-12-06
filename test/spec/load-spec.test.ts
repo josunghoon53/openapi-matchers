@@ -1,3 +1,7 @@
+import { cpSync, mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
 import { describe, expect, it, vi } from 'vitest';
 
 import { loadSpec, SpecError } from '../../src/spec/load-spec.js';
@@ -35,6 +39,23 @@ describe('loadSpec', () => {
 
     expect(validate({ id: 1, name: 'Rex', owner: { name: 'Kim', friend: { name: 'Lee' } } })).toBe(true);
     expect(validate({ id: 1, name: 'Rex', owner: { friend: {} } })).toBe(false);
+  });
+
+  // Windows short paths such as C:\Users\RUNNER~1 put a "~" in the file URL, which Node writes as %7E.
+  it('compiles schemas when the spec path contains "~"', () => {
+    const directory = mkdtempSync(join(tmpdir(), 'om-tilde-'));
+    try {
+      const folder = join(directory, 'RUN~1');
+      cpSync(fixture('petstore-30.yaml'), join(folder, 'petstore-30.yaml'));
+      cpSync(fixture('owner.yaml'), join(folder, 'owner.yaml'));
+      const spec = loadSpec(join(folder, 'petstore-30.yaml'));
+      const validate = spec.compile(spec.document.components?.schemas.Pet);
+
+      expect(validate({ id: 1, name: 'Rex', owner: { name: 'Kim' } })).toBe(true);
+      expect(validate({ id: 'one', name: 'Rex' })).toBe(false);
+    } finally {
+      rmSync(directory, { recursive: true, force: true });
+    }
   });
 
   it('accepts an object and leaves it unchanged', () => {

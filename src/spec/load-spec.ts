@@ -30,7 +30,7 @@ export function loadSpec(source: string | object): Spec {
   if (typeof source === 'string') {
     const path = resolve(source);
     if (!existsSync(path)) throw new SpecError(`OpenAPI file not found: ${path}`);
-    rootKey = pathToFileURL(path).href;
+    rootKey = fileKey(pathToFileURL(path).href);
     name = basename(path);
     root = parseFile(path);
   } else {
@@ -322,7 +322,16 @@ function absoluteRef(ref: string, base: string): string {
     throw new SpecError(`The $ref "${ref}" is not a local file. Only local files are supported.`);
   }
 
-  return absolute.href;
+  return fileKey(absolute.href);
+}
+
+/**
+ * Node writes "~" in a file URL as %7E (a Windows short path such as C:\Users\RUNNER~1 has one),
+ * but Ajv normalizes it back to "~" when it stores a schema. Use the form Ajv uses, so that
+ * a reference finds the file it points to.
+ */
+function fileKey(href: string): string {
+  return href.replace(/%7E/gi, '~');
 }
 
 function detectVersion(document: OpenApiDocument | undefined, name: string): OpenApiVersion {
