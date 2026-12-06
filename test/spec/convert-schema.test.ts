@@ -40,4 +40,23 @@ describe('convertOpenApi30Schemas', () => {
   it('leaves example data alone', () => {
     expect(convert({ type: 'object', example: { nullable: true } })).toEqual({ type: 'object', example: { nullable: true } });
   });
+  it('converts schemas under a "default" response but leaves a schema default value alone', () => {
+    const document = convert({
+      responses: {
+        default: {
+          content: {
+            'application/json': {
+              schema: { type: 'number', minimum: 0, exclusiveMinimum: true, nullable: true, default: { nullable: true } },
+            },
+          },
+        },
+      },
+    });
+
+    expect(document.responses.default.content['application/json'].schema).toEqual({
+      type: ['number', 'null'],
+      exclusiveMinimum: 0,
+      default: { nullable: true },
+    });
+  });
 });
