@@ -256,14 +256,22 @@ describe('loadSpec', () => {
       expect(spec.compile(spec.document.components?.schemas.A)({ b: {} })).toBe(false);
     });
 
-    it('fails at load time when a "#..." reference in such a schema points to nothing', () => {
-      const source = {
+    it.each([
+      ['with', { $id: 'https://e.com/pet' }],
+      ['without', {}],
+    ])('loads a spec in which a "#..." reference %s an $id points to nothing, and fails only where it is used', (_, id) => {
+      const spec = loadSpec({
         openapi: '3.1.0',
-        components: { schemas: { Pet: { $id: 'https://e.com/pet', properties: { owner: { $ref: '#/components/schemas/Nope' } } } } },
-      };
+        components: {
+          schemas: {
+            Pet: { ...id, properties: { owner: { $ref: '#/components/schemas/Nope' } } },
+            Plain: { type: 'object' },
+          },
+        },
+      });
 
-      expect(() => loadSpec(source)).toThrow(SpecError);
-      expect(() => loadSpec(source)).toThrow(/"#\/components\/schemas\/Nope" inside the schema with \$id "https:\/\/e.com\/pet" points to nothing/);
+      expect(spec.compile(spec.document.components?.schemas.Plain)({})).toBe(true);
+      expect(() => spec.compile(spec.document.components?.schemas.Pet)).toThrow(/can't resolve reference .*#\/components\/schemas\/Nope/);
     });
   });
 

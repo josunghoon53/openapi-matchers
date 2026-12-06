@@ -294,14 +294,9 @@ function rewriteRef(object: Record<string, unknown>, ref: string, scope: RefScop
   }
 
   // Specs often write "#/components/..." inside a schema with an `$id`, meaning this document.
-  if (getByPointer(scope.document, ref.slice(1)) !== undefined) {
-    object.$ref = scope.file + ref;
-    return;
-  }
-
-  throw new SpecError(
-    `${context.name}: the $ref "${ref}" inside the schema with $id "${id.uri}" points to nothing, neither in that schema nor in the document.`,
-  );
+  // A reference that points to nothing in either is left to Ajv, which fails when a schema uses it,
+  // as it does for such a reference outside a schema with an `$id`.
+  object.$ref = getByPointer(scope.document, ref.slice(1)) !== undefined ? scope.file + ref : id.uri + ref;
 }
 
 function absoluteRef(ref: string, base: string): string {
