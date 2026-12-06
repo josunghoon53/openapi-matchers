@@ -63,7 +63,7 @@ const spec = loadSpec({
 });
 
 const errorsFor = (schemaName: string, value: unknown) => {
-  const validate = spec.ajv.compile(spec.document.components?.schemas[schemaName]);
+  const validate = spec.compile(spec.document.components?.schemas[schemaName]);
   validate(value);
   return formatAjvErrors(spec, validate.errors ?? []);
 };

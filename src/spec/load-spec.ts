@@ -57,7 +57,6 @@ export function loadSpec(source: string | object): Spec {
     name,
     rootKey,
     document,
-    ajv,
     resolveRef: (ref) => {
       const hash = ref.indexOf('#');
       const file = hash === -1 ? ref : ref.slice(0, hash);

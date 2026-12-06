@@ -1,4 +1,3 @@
-import type Ajv2020 from 'ajv/dist/2020.js';
 import type { ValidateFunction } from 'ajv/dist/2020.js';
 
 // A parsed JSON/YAML value. OpenAPI documents are loose, so code narrows it where needed.
@@ -21,7 +20,6 @@ export interface Spec {
   /** Ajv key of the root document. Every `$ref` in the spec is absolute and starts with a key like this. */
   readonly rootKey: string;
   readonly document: OpenApiDocument;
-  readonly ajv: Ajv2020;
   /** Returns the value an absolute `$ref` points to, or undefined. */
   resolveRef(ref: string): unknown;
   /**

@@ -31,7 +31,7 @@ describe('loadSpec', () => {
 
   it('compiles schemas that use references in other files', () => {
     const spec = loadSpec(fixture('petstore-30.yaml'));
-    const validate = spec.ajv.compile(spec.document.components?.schemas.Pet);
+    const validate = spec.compile(spec.document.components?.schemas.Pet);
 
     expect(validate({ id: 1, name: 'Rex', owner: { name: 'Kim', friend: { name: 'Lee' } } })).toBe(true);
     expect(validate({ id: 1, name: 'Rex', owner: { friend: {} } })).toBe(false);
