@@ -82,7 +82,7 @@ async function watch(cwd, bin, args, steps, env = {}) {
   let output = '';
   child.stdout.on('data', (chunk) => (output += chunk));
   child.stderr.on('data', (chunk) => (output += chunk));
-  const exited = new Promise((resolve) => child.on('exit', resolve));
+  const exited = new Promise((resolve) => child.on('exit', (code, signal) => resolve({ code, signal })));
 
   let ok = true;
   for (const { stdin, action, until, count = 1 } of steps) {
@@ -100,15 +100,29 @@ async function watch(cwd, bin, args, steps, env = {}) {
     // Windows has no signals: child.kill would end the process before it can clean up.
     // Quit the way a user does, with "q", and kill only if that does not end it.
     child.stdin.write('q');
-    const timer = setTimeout(() => child.kill(), 20_000);
-    await exited;
-    clearTimeout(timer);
   } else {
     child.kill('SIGTERM');
-    await exited;
   }
+  const stopping = Date.now();
+  let forced = false;
+  const timer = setTimeout(() => ((forced = true), child.kill()), 20_000);
+  const { code, signal } = await exited;
+  clearTimeout(timer);
   const leftovers = readdirSync(temporary).filter((name) => name.startsWith('openapi-matchers-'));
-  return { ok: ok && leftovers.length === 0, output: `left: ${leftovers.join(', ')}\n${output}` };
+  // What was left, and whether it can be removed once the process is gone, tells a lock from a skipped cleanup.
+  const details = leftovers.map((name) => {
+    const path = join(temporary, name);
+    const files = readdirSync(path, { recursive: true }).join(' ');
+    let removal = 'removed';
+    try {
+      rmSync(path, { recursive: true });
+    } catch (error) {
+      removal = error.code ?? String(error);
+    }
+    return `${name} [${files}] removal after exit: ${removal}`;
+  });
+  const summary = `exit: ${code} ${signal ?? ''}, stopped in ${Date.now() - stopping} ms${forced ? ' (killed after the timeout)' : ''}`;
+  return { ok: ok && leftovers.length === 0, output: `${summary}\nleft: ${details.join('; ')}\n${output}` };
 }
 
 function check(name, ok, output) {
