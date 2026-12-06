@@ -1,5 +1,6 @@
 // Packs the package and runs the consumer projects in e2e/ against it, the way users install it.
 // Versions can be changed for CI: JEST_VERSION, VITEST_VERSION, TS_VERSION.
+// With the argument `examples`, runs the projects in examples/ instead, with the versions they list.
 import { execFileSync, spawnSync } from 'node:child_process';
 import { cpSync, mkdirSync, mkdtempSync, readdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -7,6 +8,8 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
+const suite = process.argv[2] ?? 'package';
+if (suite !== 'package' && suite !== 'examples') throw new Error(`Unknown suite ${suite}: use package or examples`);
 const jest = process.env.JEST_VERSION ?? '30';
 const vitest = process.env.VITEST_VERSION ?? '5';
 const typescript = process.env.TS_VERSION ?? '5';
@@ -43,13 +46,7 @@ function check(name, ok, output) {
   }
 }
 
-try {
-  // prepack builds dist and prints the build log to stdout, so take the tarball from its own folder.
-  const packDir = join(workspace, 'pack');
-  mkdirSync(packDir);
-  npm(root, ['pack', '--pack-destination', packDir]);
-  const tarball = join(packDir, readdirSync(packDir).find((file) => file.endsWith('.tgz')));
-
+function packageChecks(tarball) {
   for (const name of ['shared', 'vitest', 'jest']) cpSync(join(root, 'e2e', name), join(workspace, name), { recursive: true });
 
   const vitestDir = join(workspace, 'vitest');
@@ -75,6 +72,37 @@ try {
   check('jest: types for @types/jest and @jest/globals (skipLibCheck false)', result.status === 0, result.output);
   result = run(jestDir, ['tsc', '-p', 'tsconfig.node10.json']);
   check('jest: types with module commonjs (moduleResolution node10)', result.status === 0, result.output);
+}
+
+// The commands each example runs. Every example has checks that pass and checks that are meant to
+// fail (`.not` and `toThrow`), so a run that passes shows that the matchers really validate.
+const exampleCommands = {
+  express: [['vitest', 'run'], ['jest'], ['tsc', '-p', '.']],
+};
+
+function exampleChecks(tarball) {
+  for (const [name, commands] of Object.entries(exampleCommands)) {
+    const dir = join(workspace, name);
+    cpSync(join(root, 'examples', name), dir, { recursive: true, filter: (source) => !/[\\/](node_modules|package-lock\.json)$/.test(source) });
+    // The examples list openapi-matchers like users do; installing the tarball replaces that entry.
+    npm(dir, ['install', '--no-audit', '--no-fund', '-D', tarball]);
+
+    for (const command of commands) {
+      const result = run(dir, command);
+      check(`${name}: ${command.join(' ')}`, result.status === 0, result.output);
+    }
+  }
+}
+
+try {
+  // prepack builds dist and prints the build log to stdout, so take the tarball from its own folder.
+  const packDir = join(workspace, 'pack');
+  mkdirSync(packDir);
+  npm(root, ['pack', '--pack-destination', packDir]);
+  const tarball = join(packDir, readdirSync(packDir).find((file) => file.endsWith('.tgz')));
+
+  if (suite === 'package') packageChecks(tarball);
+  else exampleChecks(tarball);
 } finally {
   rmSync(workspace, { recursive: true, force: true });
 }

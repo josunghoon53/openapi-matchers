@@ -100,6 +100,7 @@
     "build": "tsdown",
     "test": "vitest run",
     "test:package": "node e2e/run.mjs",
+    "test:examples": "node e2e/run.mjs examples",
     "typecheck": "tsc -p .",
     "lint:package": "npm run build && publint && attw --pack .",
     "prepack": "npm run build"
