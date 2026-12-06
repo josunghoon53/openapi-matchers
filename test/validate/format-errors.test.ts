@@ -46,6 +46,13 @@ const spec = loadSpec({
         properties: { id: { type: 'integer' } },
         oneOf: [{ $ref: '#/components/schemas/Cat' }, { $ref: '#/components/schemas/Dog' }],
       },
+      Total: { type: 'object', properties: { total: { type: 'integer' } } },
+      Page: {
+        allOf: [
+          { $ref: '#/components/schemas/Total' },
+          { type: 'object', additionalProperties: false, properties: { data: { type: 'array' } } },
+        ],
+      },
       Box: {
         type: 'object',
         required: ['size'],
@@ -169,6 +176,16 @@ describe('formatAjvErrors', () => {
       { instancePath: '/meow', message: 'is required but missing' },
       { instancePath: '/v', message: 'does not match any oneOf schema; closest is oneOf[0]' },
       { instancePath: '/v', message: 'must be string, received 1.5 (number)' },
+    ]);
+  });
+
+  it('explains that additionalProperties: false in an allOf member rejects the other members (issue #296)', () => {
+    expect(errorsFor('Page', { total: 1, data: [] })).toEqual([
+      {
+        instancePath: '/total',
+        message:
+          'is not allowed by the schema (additionalProperties: false in an allOf member also rejects the properties of the other members; use strict: true, or unevaluatedProperties: false in OpenAPI 3.1, instead)',
+      },
     ]);
   });
 });

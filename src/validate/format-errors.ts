@@ -26,7 +26,7 @@ export function formatAjvErrors(spec: Spec, errors: ErrorObject[], prefix = ''):
     if (compositions.some(({ error: composition }) => composition === error)) {
       result.push(...formatCompositionError(spec, error, prefix));
     } else if (!branchErrors.some((branchError) => isSameError(branchError, error))) {
-      result.push(formatError(error, prefix));
+      result.push(formatError(spec, error, prefix));
     }
   }
 
@@ -158,7 +158,7 @@ function branchName(branch: unknown, keyword: string, index: number): string {
   return schemaName ? decodeURIComponent(schemaName) : `#${fragment}`;
 }
 
-function formatError(error: ErrorObject, prefix: string): FormattedError {
+function formatError(spec: Spec, error: ErrorObject, prefix: string): FormattedError {
   const instancePath = prefix + error.instancePath;
   const params = error.params as Record<string, any>;
 
@@ -166,7 +166,10 @@ function formatError(error: ErrorObject, prefix: string): FormattedError {
     case 'required':
       return { instancePath: `${instancePath}/${escape(params.missingProperty)}`, message: 'is required but missing' };
     case 'additionalProperties':
-      return { instancePath: `${instancePath}/${escape(params.additionalProperty)}`, message: 'is not allowed by the schema' };
+      return {
+        instancePath: `${instancePath}/${escape(params.additionalProperty)}`,
+        message: allOfMembers(spec).has(error.parentSchema) ? `is not allowed by the schema (${ALL_OF_HINT})` : 'is not allowed by the schema',
+      };
     case 'unevaluatedProperties':
       return { instancePath: `${instancePath}/${escape(params.unevaluatedProperty)}`, message: 'is not allowed by the schema' };
     case 'type':
@@ -180,6 +183,40 @@ function formatError(error: ErrorObject, prefix: string): FormattedError {
     default:
       return { instancePath, message: `${error.message ?? `fails ${error.keyword}`}, received ${describe(error.data)}` };
   }
+}
+
+// Issue #296: JSON Schema checks each allOf member on its own, so a closed member rejects what the others add.
+const ALL_OF_HINT =
+  'additionalProperties: false in an allOf member also rejects the properties of the other members; use strict: true, or unevaluatedProperties: false in OpenAPI 3.1, instead';
+
+const allOfMembersBySpec = new WeakMap<Spec, Set<unknown>>();
+
+/** Every schema in the spec that is an allOf member, directly or through $refs. */
+function allOfMembers(spec: Spec): Set<unknown> {
+  const cached = allOfMembersBySpec.get(spec);
+  if (cached) return cached;
+
+  const members = new Set<unknown>();
+  const seen = new Set<unknown>();
+  const visit = (node: unknown): void => {
+    if (node === null || typeof node !== 'object' || seen.has(node)) return;
+    seen.add(node);
+    const object = node as Schema;
+    // Follow $refs so that members in other files are found too.
+    if (typeof object.$ref === 'string') visit(spec.resolveRef(object.$ref));
+    for (let member of Array.isArray(object.allOf) ? object.allOf : []) {
+      members.add(member);
+      for (let depth = 0; depth < 32 && typeof member?.$ref === 'string'; depth++) {
+        member = spec.resolveRef(member.$ref);
+        members.add(member);
+      }
+    }
+    for (const value of Object.values(object)) visit(value);
+  };
+
+  visit(spec.document);
+  allOfMembersBySpec.set(spec, members);
+  return members;
 }
 
 function describe(value: unknown): string {
