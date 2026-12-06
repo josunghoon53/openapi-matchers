@@ -50,6 +50,22 @@ describe('normalizeResponse with axios', () => {
   it('gives undefined for an empty body', async () => {
     expect(normalizeResponse(await axios.get(`${server.baseUrl}/empty`)).body).toBeUndefined();
   });
+
+  it('keeps a text body as text when axios has parsed it as JSON', () => {
+    const textResponse = (data: unknown, request?: unknown) => ({
+      status: 200,
+      headers: { 'content-type': 'text/plain' },
+      data,
+      config: { method: 'get', url: '/text' },
+      request,
+    });
+
+    expect(normalizeResponse(textResponse(123, { responseText: '123' })).body).toBe('123');
+    expect(normalizeResponse(textResponse(123)).body).toBe('123');
+    expect(normalizeResponse(textResponse({ a: 1 })).body).toBe('{"a":1}');
+    expect(normalizeResponse(textResponse('abc')).body).toBe('abc');
+    expect(normalizeResponse({ ...textResponse(Buffer.from([1])), headers: { 'content-type': 'application/pdf' } }).body).toBeInstanceOf(Uint8Array);
+  });
 });
 
 describe('normalizeResponse with other values', () => {

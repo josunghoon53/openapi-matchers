@@ -101,6 +101,8 @@ interface AxiosResponse {
   headers: unknown;
   data: unknown;
   config: { method?: string; url?: string; baseURL?: string };
+  /** XMLHttpRequest in browsers (has responseText), ClientRequest in Node. */
+  request?: unknown;
 }
 
 function isAxios(value: unknown): value is AxiosResponse {
@@ -108,13 +110,30 @@ function isAxios(value: unknown): value is AxiosResponse {
 }
 
 function fromAxios(response: AxiosResponse): NormalizedResponse {
+  const headers = lowerCaseHeaders(response.headers);
+  const body = axiosText(response, headers['content-type']) ?? response.data;
+
   return {
     method: (response.config.method ?? 'get').toUpperCase(),
     url: axiosUrl(response.config),
     status: response.status,
-    headers: lowerCaseHeaders(response.headers),
-    body: response.data === '' ? undefined : response.data,
+    headers,
+    body: body === '' ? undefined : body,
   };
+}
+
+/**
+ * axios parses any body that looks like JSON, so a text/plain "123" arrives as the number 123.
+ * For a non-JSON content type the text is recovered, so it is checked like other clients' text.
+ */
+function axiosText(response: AxiosResponse, contentType: string | undefined): string | undefined {
+  const { data } = response;
+  if (contentType === undefined || isJsonMediaType(contentType)) return undefined;
+  if (data === undefined || typeof data === 'string' || data instanceof Uint8Array || data instanceof ArrayBuffer) return undefined;
+
+  const request = response.request;
+  if (isObject(request) && typeof request.responseText === 'string') return request.responseText;
+  return JSON.stringify(data);
 }
 
 function axiosUrl(config: AxiosResponse['config']): string {
