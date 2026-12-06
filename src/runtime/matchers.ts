@@ -22,17 +22,19 @@ export function toSatisfyApiSpec(received: unknown, options: ValidateOptions = {
     message: () => `expected ${subject} not to satisfy the API spec, but its path is in ignorePaths`,
   };
 
-  if (isIgnored(state.ignorePaths, pathnameOf(response.url))) {
+  // Decided before validation, so a method or status the spec does not document is skipped too.
+  const lookup = matchOperation(state.spec.document, response.method, response.url, state.spec.resolveRef);
+  const pathTemplate = lookup.kind === 'path-not-found' ? undefined : lookup.pathTemplate;
+
+  if (isIgnored(state.ignorePaths, pathnameOf(response.url)) || (pathTemplate && isIgnored(state.ignorePaths, pathTemplate))) {
     // The coverage list was made from path templates, so drop the template this request belongs to.
-    const lookup = matchOperation(state.spec.document, response.method, response.url, state.spec.resolveRef);
-    if (lookup.kind !== 'path-not-found') state.recorder?.ignore(lookup.pathTemplate);
+    if (pathTemplate) state.recorder?.ignore(pathTemplate);
     return ignored;
   }
 
   const result = validateResponse(state.spec, response, { strict: options.strict ?? state.strict });
   const { match } = result;
 
-  if (match && isIgnored(state.ignorePaths, match.pathTemplate)) return ignored;
   if (match?.statusKey) {
     state.recorder?.record({ path: match.pathTemplate, method: match.method, status: match.statusKey });
   }

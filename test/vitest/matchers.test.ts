@@ -67,6 +67,12 @@ describe('toSatisfyApiSpec (Vitest)', () => {
     expect(() => expect(response({ url: '/pets', body: {} })).toSatisfyApiSpec()).toThrow('must be array');
   });
 
+  it('skips a method the spec does not document when its path template is ignored', () => {
+    setupOpenApi({ spec: petstore, ignorePaths: ['/pets/{petId}'] });
+
+    expect(response({ method: 'PATCH' })).toSatisfyApiSpec();
+  });
+
   it('throws the reason when the response object is not supported', () => {
     setupOpenApi({ spec: petstore });
 
