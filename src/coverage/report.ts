@@ -45,17 +45,18 @@ export function finishCoverage(directory: string, log: (message: string) => void
 
 /** Groups worker files by spec and works out which documented responses no test checked. */
 export function buildReports(files: readonly CoverageFile[]): CoverageReport[] {
-  const bySpec = new Map<string, { operations: Map<string, CoverageItem>; covered: Set<string> }>();
+  const bySpec = new Map<string, { operations: Map<string, CoverageItem>; covered: Set<string>; ignored: Set<string> }>();
 
   for (const file of files) {
-    const entry = bySpec.get(file.spec) ?? { operations: new Map(), covered: new Set<string>() };
+    const entry = bySpec.get(file.spec) ?? { operations: new Map(), covered: new Set<string>(), ignored: new Set<string>() };
     for (const item of file.operations) entry.operations.set(coverageKey(item), item);
     for (const item of file.covered) entry.covered.add(coverageKey(item));
+    for (const path of file.ignored ?? []) entry.ignored.add(path);
     bySpec.set(file.spec, entry);
   }
 
-  return [...bySpec].map(([spec, { operations, covered }]) => {
-    const items = [...operations.values()];
+  return [...bySpec].map(([spec, { operations, covered, ignored }]) => {
+    const items = [...operations.values()].filter((item) => !ignored.has(item.path));
     return {
       spec,
       total: items.length,

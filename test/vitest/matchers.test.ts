@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { COVERAGE_DIR_ENV } from '../../src/coverage/recorder.js';
+import { buildReports } from '../../src/coverage/report.js';
 import { SpecError } from '../../src/spec/load-spec.js';
 import type { NormalizedResponse } from '../../src/types.js';
 import { setupOpenApi } from '../../src/vitest/index.js';
@@ -121,5 +122,23 @@ describe('coverage (Vitest)', () => {
       { path: '/pets/{petId}', method: 'GET', status: '404' },
     ]);
     expect(written.operations).toHaveLength(9);
+  });
+
+  it('leaves a path template out of the report when a pattern ignores its request path', () => {
+    const directory = mkdtempSync(join(tmpdir(), 'om-matchers-test-'));
+    process.env[COVERAGE_DIR_ENV] = directory;
+    setupOpenApi({ spec: petstore, coverage: true, ignorePaths: [/^\/pets\/\d+$/, /^\/v1\/pets\/mine/] });
+
+    expect(response({ body: { bogus: 1 } })).toSatisfyApiSpec();
+    expect(response({ url: 'https://api.example.com/v1/pets/mine', body: 'garbage' })).toSatisfyApiSpec();
+
+    const [file] = readdirSync(directory) as [string];
+    const [report] = buildReports([JSON.parse(readFileSync(join(directory, file), 'utf8'))]);
+    const paths = new Set(report?.uncovered.map((item) => item.path));
+
+    expect(report?.covered).toEqual([]);
+    expect(paths.has('/pets/{petId}')).toBe(false);
+    expect(paths.has('/pets/mine')).toBe(false);
+    expect(paths.has('/pets')).toBe(true);
   });
 });

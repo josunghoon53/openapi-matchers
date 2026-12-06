@@ -41,6 +41,17 @@ describe('buildReports', () => {
 
     expect(reports).toEqual([{ spec: 'api.yaml', total: 2, covered: [getPets], uncovered: [postPets] }]);
   });
+
+  it('drops every documented response of a path template that a worker ignored', () => {
+    const getPet = { path: '/pets/{petId}', method: 'GET', status: '200' };
+    const deletePet = { path: '/pets/{petId}', method: 'DELETE', status: '204' };
+    const reports = buildReports([
+      { spec: 'api.yaml', operations: [...operations, getPet, deletePet], covered: [getPets] },
+      { spec: 'api.yaml', operations: [...operations, getPet, deletePet], covered: [], ignored: ['/pets/{petId}'] },
+    ]);
+
+    expect(reports).toEqual([{ spec: 'api.yaml', total: 2, covered: [getPets], uncovered: [postPets] }]);
+  });
 });
 
 describe('formatReport', () => {

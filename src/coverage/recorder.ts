@@ -14,6 +14,8 @@ export interface CoverageFile {
   failOnUncovered?: boolean;
   operations: CoverageItem[];
   covered: CoverageItem[];
+  /** Path templates of responses that ignorePaths skipped by request path. The report leaves them out. */
+  ignored?: string[];
 }
 
 /**
@@ -23,6 +25,7 @@ export interface CoverageFile {
 export class CoverageRecorder {
   private readonly file: string;
   private readonly covered = new Map<string, CoverageItem>();
+  private readonly ignored = new Set<string>();
 
   constructor(
     directory: string,
@@ -40,8 +43,20 @@ export class CoverageRecorder {
     this.write();
   }
 
+  /** Leaves every documented response of a path template out of the report. */
+  ignore(path: string): void {
+    if (this.ignored.has(path)) return;
+
+    this.ignored.add(path);
+    this.write();
+  }
+
   private write(): void {
-    const file: CoverageFile = { ...this.base, covered: [...this.covered.values()] };
+    const file: CoverageFile = {
+      ...this.base,
+      covered: [...this.covered.values()],
+      ...(this.ignored.size > 0 ? { ignored: [...this.ignored] } : {}),
+    };
     writeFileSync(this.file, JSON.stringify(file));
   }
 }

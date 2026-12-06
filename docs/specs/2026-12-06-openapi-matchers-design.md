@@ -122,7 +122,7 @@ interface NormalizedResponse {
 - Vitest와 Jest는 테스트 파일을 여러 워커에서 실행한다. 그래서 전역 setup이 임시 디렉터리를 만들어 환경 변수 `OPENAPI_MATCHERS_COVERAGE_DIR`로 워커에 넘긴다. 각 워커는 문서화된 응답 목록과 자기가 검증한 응답을 그 디렉터리에 JSON으로 쓰고, `globalSetup` 정리 단계(Vitest)나 `globalTeardown`(Jest)이 이를 합쳐 보고한다. teardown은 스펙을 다시 읽지 않는다.
 - `coverage`를 켰는데 전역 setup이 없으면 `setupOpenApi`가 바로 실패하고, 추가할 설정을 알려 준다.
 - 출력은 콘솔 요약과 `openapi-coverage.json`이다. JSON은 `{ specs: [{ spec, total, covered, uncovered }] }` 형태다.
-- `ignorePaths`에 있는 경로는 검증과 커버리지 모두에서 뺀다. 문자열은 경로 템플릿(`/pets/{petId}`)이나 요청 경로(`/health`)와 정확히 같을 때, 정규식은 둘 중 하나에 맞을 때 무시한다. 무시한 응답은 매처를 통과한다.
+- `ignorePaths`에 있는 경로는 검증과 커버리지 모두에서 뺀다. 문자열은 경로 템플릿(`/pets/{petId}`)이나 요청 경로(`/health`)와 정확히 같을 때, 정규식은 둘 중 하나에 맞을 때 무시한다. 무시한 응답은 매처를 통과한다. 요청 경로로 무시한 응답도 그 요청이 속한 경로 템플릿을 찾아 워커 파일의 `ignored`에 적고, 병합할 때 그 템플릿의 문서화된 응답을 모두 목록에서 뺀다.
 
 ## 5. 사용법 API
 

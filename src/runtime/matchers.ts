@@ -1,3 +1,4 @@
+import { matchOperation } from '../match/match-operation.js';
 import { normalizeResponse } from '../response/normalize-response.js';
 import type { ValidateOptions } from '../types.js';
 import { validateResponse } from '../validate/validate-response.js';
@@ -21,7 +22,12 @@ export function toSatisfyApiSpec(received: unknown, options: ValidateOptions = {
     message: () => `expected ${subject} not to satisfy the API spec, but its path is in ignorePaths`,
   };
 
-  if (isIgnored(state.ignorePaths, pathnameOf(response.url))) return ignored;
+  if (isIgnored(state.ignorePaths, pathnameOf(response.url))) {
+    // The coverage list was made from path templates, so drop the template this request belongs to.
+    const lookup = matchOperation(state.spec.document, response.method, response.url, state.spec.resolveRef);
+    if (lookup.kind !== 'path-not-found') state.recorder?.ignore(lookup.pathTemplate);
+    return ignored;
+  }
 
   const result = validateResponse(state.spec, response, { strict: options.strict ?? state.strict });
   const { match } = result;
