@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { COVERAGE_DIR_ENV, CoverageRecorder } from '../../src/coverage/recorder.js';
-import { buildReports, finishCoverage, formatReport, startCoverage } from '../../src/coverage/report.js';
+import { buildReports, discardCoverage, finishCoverage, formatReport, startCoverage } from '../../src/coverage/report.js';
 
 const getPets = { path: '/pets', method: 'GET', status: '200' };
 const postPets = { path: '/pets', method: 'POST', status: '201' };
@@ -153,6 +153,20 @@ describe('startCoverage and finishCoverage', () => {
     const other = startCoverage();
     finishCoverage(scratch(), () => {});
     expect(process.env[COVERAGE_DIR_ENV]).toBe(other);
+  });
+
+  it('discards a run that stopped early: no report, no JSON file, no directory', () => {
+    const directory = startCoverage();
+    const output = join(scratch(), 'coverage.json');
+    const logs: string[] = [];
+
+    new CoverageRecorder(directory, { spec: 'api.yaml', specId: 'file:///api.yaml', output, failOnUncovered: true, operations }).record(getPets);
+    discardCoverage(directory, 'the run was cancelled', (message) => logs.push(message));
+
+    expect(logs).toEqual(['OpenAPI coverage: no report, the run was cancelled']);
+    expect(existsSync(output)).toBe(false);
+    expect(existsSync(directory)).toBe(false);
+    expect(process.env[COVERAGE_DIR_ENV]).toBeUndefined();
   });
 
   it('does nothing when no worker turned coverage on', () => {

@@ -10,10 +10,10 @@ const project = fileURLToPath(new URL('../fixtures/vitest-project', import.meta.
 const vitest = fileURLToPath(new URL('../../node_modules/vitest/vitest.mjs', import.meta.url));
 
 /** Runs the fixture project with a real Vitest, outside this test run. */
-function runProject(pool: 'forks' | 'threads', env: Record<string, string> = {}) {
+function runProject(pool: 'forks' | 'threads', env: Record<string, string> = {}, args: string[] = []) {
   const output = join(mkdtempSync(join(tmpdir(), 'om-e2e-')), 'coverage.json');
   const cleanEnv = Object.fromEntries(Object.entries(process.env).filter(([name]) => !name.startsWith('VITEST')));
-  const run = spawnSync(process.execPath, [vitest, 'run', `--pool=${pool}`], {
+  const run = spawnSync(process.execPath, [vitest, 'run', `--pool=${pool}`, ...args], {
     cwd: project,
     env: { ...cleanEnv, ...env, OM_OUTPUT: output },
     encoding: 'utf8',
@@ -65,6 +65,17 @@ describe('coverage with a real Vitest run', () => {
 
     expect(run.status).not.toBe(0);
     expect(run.stdout).toContain('8 documented responses were not tested (failOnUncovered)');
+  });
+
+  it('writes no report when the run stops early', () => {
+    // --bail cancels the run after the first failure, the same way Ctrl+C in the terminal does.
+    const run = runProject('forks', { OM_FAIL_CHECK: '1', OM_FAIL_ON_UNCOVERED: '1' }, ['--bail=1', '--maxWorkers=1']);
+
+    expect(run.status).not.toBe(0);
+    expect(run.stdout).toContain('OpenAPI coverage: no report, the run was cancelled before all tests ran (test-failure)');
+    expect(run.stdout).not.toContain('documented responses tested');
+    expect(run.stdout).not.toContain('(failOnUncovered)');
+    expect(existsSync(run.output)).toBe(false);
   });
 
   it.each(['SIGINT', 'SIGTERM'] as const)('removes the coverage directory when the run gets %s', async (signal) => {

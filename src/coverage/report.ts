@@ -49,6 +49,16 @@ export function finishCoverage(directory: string, log: (message: string) => void
   }
 }
 
+/**
+ * Removes the directory without a report, for a run that stopped before all tests ran: a report
+ * of the tests that happened to finish would look like a complete one.
+ */
+export function discardCoverage(directory: string, reason: string, log: (message: string) => void = console.log): void {
+  removeNow(directory);
+  if (process.env[COVERAGE_DIR_ENV] === directory) delete process.env[COVERAGE_DIR_ENV];
+  log(`OpenAPI coverage: no report, ${reason}`);
+}
+
 /** Reads the worker files. One that cannot be parsed is reported and skipped. */
 function readCoverageFiles(directory: string, log: (message: string) => void): CoverageFile[] {
   const files: CoverageFile[] = [];
