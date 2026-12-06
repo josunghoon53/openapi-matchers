@@ -148,7 +148,7 @@ setupOpenApi({
 
 | Option | Default | |
 |---|---|---|
-| `spec` | (required) | Path of the spec file, relative to the working directory, or the spec as an object. `$ref`s to other files are followed. |
+| `spec` | (required) | Path of the spec file, relative to the working directory, or the spec as an object. `$ref`s to other local files are followed, and so are `$ref`s to a schema's `$id` (OpenAPI 3.1) or to a JSON Schema meta-schema. Other remote URLs are not fetched; the spec fails to load. |
 | `strict` | `false` | Fail on response properties that the schema does not document. |
 | `coverage` | `false` | Report documented responses that no test checked. `{ failOnUncovered: true }` fails the run when there are any. `{ output }` changes the report file (default `openapi-coverage.json`). |
 | `ignorePaths` | `[]` | Paths to skip in checks and in the coverage report. |

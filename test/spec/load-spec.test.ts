@@ -209,6 +209,37 @@ describe('loadSpec', () => {
       expect(compiled({ n: 1, o: 1 })).toBe(false);
     });
 
+    it('finds an inline schema under a path by its $id from another schema', () => {
+      const schema = { $id: 'https://e.com/inline', type: 'object', required: ['n'] };
+      const response = { description: 'ok', content: { 'application/json': { schema } } };
+      const spec = loadSpec({
+        openapi: '3.1.0',
+        paths: { '/pets': { get: { responses: { 200: response } } } },
+        components: { schemas: { Wrapper: { properties: { inner: { $ref: 'https://e.com/inline' } } } } },
+      });
+
+      expect(spec.compile(spec.document.components?.schemas.Wrapper)({ inner: { n: 1 } })).toBe(true);
+      expect(spec.compile(spec.document.components?.schemas.Wrapper)({ inner: {} })).toBe(false);
+    });
+
+    it.each([
+      ['inside', { $id: 'https://e.com/a', properties: { s: { $ref: 'https://json-schema.org/draft/2020-12/schema' } } }],
+      ['outside', { properties: { s: { $ref: 'https://json-schema.org/draft/2020-12/schema' } } }],
+    ])('leaves a reference to a schema that Ajv knows, such as the meta-schema, to Ajv (%s a schema with an $id)', (_, schema) => {
+      const spec = loadSpec({ openapi: '3.1.0', components: { schemas: { A: schema } } });
+      const a = spec.document.components?.schemas.A;
+
+      expect(a.properties.s.$ref).toBe('https://json-schema.org/draft/2020-12/schema');
+      expect(spec.compile(a)({ s: { type: 'string' } })).toBe(true);
+      expect(spec.compile(a)({ s: { type: 1 } })).toBe(false);
+    });
+
+    it('still rejects an absolute reference that is neither a known schema nor a local file', () => {
+      const source = { openapi: '3.1.0', components: { schemas: { A: { $id: 'https://e.com/a', properties: { s: { $ref: 'https://e.com/other' } } } } } };
+
+      expect(() => loadSpec(source)).toThrow(SpecError);
+    });
+
     it('loads a 3.0 spec in which two schemas have the same $id', () => {
       const spec = loadSpec({
         openapi: '3.0.3',

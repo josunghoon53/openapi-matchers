@@ -55,6 +55,8 @@ export function loadSpec(source: string | object): Spec {
     useIds: version !== '3.0',
     // Resolve as Ajv does, so that the URIs written here are the ones Ajv registers.
     resolveUri: (base, ref) => ajv.opts.uriResolver.resolve(base, ref),
+    // Before the files are added, Ajv knows only the schemas it comes with, such as the meta-schemas.
+    isBuiltIn: (uri) => ajv.refs[uri] !== undefined || ajv.schemas[uri] !== undefined,
     queue: [],
     deferred: [],
   };
@@ -116,16 +118,18 @@ interface LoadContext {
   idLocations: Map<string, string>;
   useIds: boolean;
   resolveUri: (base: string, ref: string) => string;
+  isBuiltIn: (uri: string) => boolean;
   /** Files that were referenced but are not loaded yet. */
   queue: string[];
-  /** References to other resources from inside a schema with an `$id`, resolved once every `$id` is known. */
+  /** References to other resources, resolved once every `$id` is known. */
   deferred: DeferredRef[];
 }
 
 interface DeferredRef {
   object: Record<string, unknown>;
   ref: string;
-  id: string;
+  /** The `$id` of the enclosing schema, if any. */
+  id: string | undefined;
   file: string;
 }
 
@@ -146,14 +150,15 @@ function loadReferencedFiles(context: LoadContext): void {
 
   load();
 
-  // A reference such as `$ref: Owner` inside a schema with an `$id` points to another `$id` if there
-  // is one with that URI. Otherwise it is a file next to the spec, as it is outside such a schema.
+  // A reference such as `$ref: Owner` or `$ref: https://e.com/owner` points to a schema with that `$id`
+  // if there is one, or to a schema that Ajv comes with, such as a meta-schema. Otherwise it is a file:
+  // inside a schema with an `$id` too, a relative reference is taken as a file next to the spec.
   for (let i = 0; i < context.deferred.length; i++) {
     const { object, ref, id, file } = context.deferred[i]!;
-    const uri = context.resolveUri(id, ref);
+    const uri = context.resolveUri(id ?? file, ref);
     const resource = uri.split('#')[0]!;
 
-    if (context.ids.has(resource) || context.files.has(resource)) {
+    if (context.ids.has(resource) || context.files.has(resource) || context.isBuiltIn(resource)) {
       object.$ref = uri;
       continue;
     }
@@ -271,16 +276,13 @@ function rewriteRefs(node: unknown, scope: RefScope, isNameMap = false, pointer 
 function rewriteRef(object: Record<string, unknown>, ref: string, scope: RefScope): void {
   const { id, context } = scope;
 
-  if (id === undefined) {
-    const absolute = absoluteRef(ref, scope.file);
-    object.$ref = absolute;
-    const file = absolute.split('#')[0]!;
-    if (!context.files.has(file)) context.queue.push(file);
+  if (!ref.startsWith('#')) {
+    context.deferred.push({ object, ref, id: id?.uri, file: scope.file });
     return;
   }
 
-  if (!ref.startsWith('#')) {
-    context.deferred.push({ object, ref, id: id.uri, file: scope.file });
+  if (id === undefined) {
+    object.$ref = scope.file + ref;
     return;
   }
 
