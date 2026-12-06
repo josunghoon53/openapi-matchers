@@ -72,6 +72,13 @@ const spec = loadSpec({
         type: 'object',
         properties: { pet: { $ref: '#/components/schemas/ClosedPet' }, dogs: { type: 'array', items: { $ref: '#/components/schemas/ClosedDog' } } },
       },
+      PetHolder: {
+        allOf: [{ type: 'object', properties: { pet: { $ref: '#/components/schemas/ClosedPet' } } }, { type: 'object', properties: { tag: { type: 'string' } } }],
+      },
+      DogOrText: {
+        allOf: [{ oneOf: [{ $ref: '#/components/schemas/ClosedPet' }, { type: 'string' }] }, { type: 'object', properties: { bark: { type: 'boolean' } } }],
+      },
+      MaybeDog: { anyOf: [{ type: 'null' }, { $ref: '#/components/schemas/ClosedDog' }, { type: 'string' }] },
       DogsContaining: { type: 'array', contains: { $ref: '#/components/schemas/ClosedDog' } },
       DogsUnevaluated: { type: 'array', unevaluatedItems: { $ref: '#/components/schemas/ClosedDog' } },
       DogMap: { type: 'object', unevaluatedProperties: { $ref: '#/components/schemas/ClosedDog' } },
@@ -90,6 +97,9 @@ const spec = loadSpec({
     },
   },
 });
+
+const HINT =
+  'is not allowed by the schema (additionalProperties: false in an allOf member also rejects the properties of the other members; use strict: true, or unevaluatedProperties: false in OpenAPI 3.1, instead)';
 
 const errorsFor = (schemaName: string, value: unknown, strict = false) => {
   const schema = spec.document.components?.schemas[schemaName];
@@ -235,6 +245,32 @@ describe('formatAjvErrors', () => {
       message:
         'is not allowed by the schema (additionalProperties: false in an allOf member also rejects the properties of the other members; use strict: true, or unevaluatedProperties: false in OpenAPI 3.1, instead)',
     });
+  });
+
+  it('gives no allOf hint for a closed schema used as a property inside an allOf member', () => {
+    expect(errorsFor('PetHolder', { pet: { name: 'a', extra: 1 } })).toEqual([{ instancePath: '/pet/extra', message: 'is not allowed by the schema' }]);
+  });
+
+  it('gives the allOf hint for a closed schema reached through a oneOf or anyOf', () => {
+    expect(errorsFor('DogOrText', { bark: true })).toContainEqual({ instancePath: '/bark', message: HINT });
+    expect(errorsFor('MaybeDog', { bark: true })).toContainEqual({ instancePath: '/bark', message: HINT });
+  });
+
+  it('ends the allOf hint walk in a schema that refers to itself', () => {
+    const cyclic = loadSpec({
+      openapi: '3.1.0',
+      components: {
+        schemas: {
+          A: { $ref: '#/components/schemas/B' },
+          B: { oneOf: [{ $ref: '#/components/schemas/A' }, { allOf: [{ $ref: '#/components/schemas/A' }] }], properties: { x: { $ref: '#/components/schemas/A' } } },
+        },
+      },
+    });
+    const error = { keyword: 'additionalProperties', instancePath: '/x/x/x', schemaPath: '#', params: { additionalProperty: 'q' }, parentSchema: {}, data: {} };
+
+    expect(formatAjvErrors(cyclic, [error], { schema: cyclic.document.components?.schemas.A })).toEqual([
+      { instancePath: '/x/x/x/q', message: 'is not allowed by the schema' },
+    ]);
   });
 
   it('does not suggest strict: true in strict mode', () => {

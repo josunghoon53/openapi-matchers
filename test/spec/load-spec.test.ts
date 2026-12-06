@@ -166,6 +166,22 @@ describe('loadSpec', () => {
       expect(spec.compile(pet)({ owner: {} })).toBe(false);
     });
 
+    it('resolves a "#..." reference inside a schema with an $id against that schema in 3.1, but against the document in 3.0', () => {
+      const source = (openapi: string) => ({
+        openapi,
+        paths: {},
+        components: {
+          schemas: { Tagged: { $id: 'https://e.com/tagged', properties: { tag: { $ref: '#/$defs/Tag' } }, $defs: { Tag: { type: 'string' } } } },
+        },
+      });
+      const spec31 = loadSpec(source('3.1.0'));
+      const spec30 = loadSpec(source('3.0.3'));
+
+      expect(spec31.compile(spec31.document.components?.schemas.Tagged)({ tag: 'a' })).toBe(true);
+      // The document has no $defs.
+      expect(() => spec30.compile(spec30.document.components?.schemas.Tagged)).toThrow(/can't resolve reference .*#\/\$defs\/Tag/);
+    });
+
     it('resolves such references in an object spec with a relative $id', () => {
       const spec = loadSpec({
         openapi: '3.1.0',
