@@ -1,8 +1,8 @@
 // Packs the package and runs the consumer projects in e2e/ against it, the way users install it.
 // Versions can be changed for CI: JEST_VERSION, VITEST_VERSION, TS_VERSION.
 // With the argument `examples`, runs the projects in examples/ instead, with the versions they list.
-import { execFileSync, spawnSync } from 'node:child_process';
-import { cpSync, mkdirSync, mkdtempSync, readdirSync, rmSync } from 'node:fs';
+import { execFileSync, spawn, spawnSync } from 'node:child_process';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -38,6 +38,30 @@ function failedOnUncovered(result) {
   return result.status !== null && result.status !== 0 && result.output.includes('(failOnUncovered)');
 }
 
+/**
+ * Starts a runner, sends it a signal once the slow test runs, and lists the coverage directories
+ * left in its TMPDIR. Runs the runner's bin directly: through `npm exec` the signal would go to npm.
+ */
+async function interrupt(cwd, bin, args, signal) {
+  const scratch = mkdtempSync(join(workspace, 'signal-'));
+  const ready = join(scratch, 'ready');
+  const temporary = join(scratch, 'tmp');
+  mkdirSync(temporary);
+  const env = { ...process.env, TMPDIR: temporary, TEMP: temporary, TMP: temporary, OM_READY_FILE: ready };
+  const child = spawn(process.execPath, [join(cwd, 'node_modules', bin), ...args], { cwd, env });
+  let output = '';
+  child.stdout.on('data', (chunk) => (output += chunk));
+  child.stderr.on('data', (chunk) => (output += chunk));
+  const exited = new Promise((resolve) => child.on('exit', (code, signalName) => resolve(code ?? signalName)));
+
+  const deadline = Date.now() + 30_000;
+  while (!existsSync(ready) && Date.now() < deadline) await new Promise((resolve) => setTimeout(resolve, 20));
+  child.kill(signal);
+  const status = await exited;
+  const leftovers = readdirSync(temporary).filter((name) => name.startsWith('openapi-matchers-'));
+  return { ok: existsSync(ready) && status !== 0 && leftovers.length === 0, output: `exit: ${status}, left: ${leftovers.join(', ')}\n${output}` };
+}
+
 function check(name, ok, output) {
   console.log(`${ok ? 'ok  ' : 'FAIL'} ${name}`);
   if (!ok) {
@@ -46,7 +70,7 @@ function check(name, ok, output) {
   }
 }
 
-function packageChecks(tarball) {
+async function packageChecks(tarball) {
   for (const name of ['shared', 'vitest', 'jest']) cpSync(join(root, 'e2e', name), join(workspace, name), { recursive: true });
 
   const vitestDir = join(workspace, 'vitest');
@@ -58,6 +82,13 @@ function packageChecks(tarball) {
   check('vitest: failOnUncovered fails the run', failedOnUncovered(result), result.output);
   result = run(vitestDir, ['tsc', '-p', '.']);
   check('vitest: types (skipLibCheck false)', result.status === 0, result.output);
+  // Windows has no signals to send; child.kill there ends the process at once.
+  if (process.platform !== 'win32') {
+    for (const signal of ['SIGINT', 'SIGTERM']) {
+      result = await interrupt(vitestDir, 'vitest/vitest.mjs', ['run'], signal);
+      check(`vitest: ${signal} removes the coverage directory`, result.ok, result.output);
+    }
+  }
 
   const jestDir = join(workspace, 'jest');
   npm(jestDir, ['install', '--no-audit', '--no-fund', '-D', tarball, `jest@${jest}`, `@jest/globals@${jest}`, `@types/jest@${jest}`, `typescript@${typescript}`, '@types/node@22']);
@@ -66,6 +97,12 @@ function packageChecks(tarball) {
   check('jest: matchers, jestOpenAPI and coverage', result.status === 0 && result.output.includes('2/10 documented responses tested'), result.output);
   result = run(jestDir, ['jest'], { FAIL_ON_UNCOVERED: '1' });
   check('jest: failOnUncovered fails the run', failedOnUncovered(result), result.output);
+  if (process.platform !== 'win32') {
+    for (const signal of ['SIGINT', 'SIGTERM']) {
+      result = await interrupt(jestDir, 'jest/bin/jest.js', [], signal);
+      check(`jest: ${signal} removes the coverage directory`, result.ok, result.output);
+    }
+  }
   result = run(jestDir, ['jest', '-c', 'jest.no-globals.config.js']);
   check('jest: injectGlobals false', result.status === 0, result.output);
   result = run(jestDir, ['tsc', '-p', '.']);
@@ -102,7 +139,7 @@ try {
   npm(root, ['pack', '--pack-destination', packDir]);
   const tarball = join(packDir, readdirSync(packDir).find((file) => file.endsWith('.tgz')));
 
-  if (suite === 'package') packageChecks(tarball);
+  if (suite === 'package') await packageChecks(tarball);
   else exampleChecks(tarball);
 } finally {
   rmSync(workspace, { recursive: true, force: true });

@@ -1,7 +1,8 @@
-import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 
+import { keepUntilExit, removeNow } from './cleanup.js';
 import { coverageKey, type CoverageItem } from './list-operations.js';
 import { COVERAGE_DIR_ENV, type CoverageFile } from './recorder.js';
 
@@ -12,9 +13,13 @@ export interface CoverageReport {
   uncovered: CoverageItem[];
 }
 
-/** Creates the directory workers write to and passes it to them in an environment variable. */
+/**
+ * Creates the directory workers write to and passes it to them in an environment variable.
+ * The directory is removed when the process ends without a report, for example on Ctrl+C.
+ */
 export function startCoverage(): string {
   const directory = mkdtempSync(join(tmpdir(), 'openapi-matchers-'));
+  keepUntilExit(directory);
   process.env[COVERAGE_DIR_ENV] = directory;
   return directory;
 }
@@ -26,7 +31,7 @@ export function startCoverage(): string {
 export function finishCoverage(directory: string, log: (message: string) => void = console.log): void {
   const files = readCoverageFiles(directory, log);
 
-  rmSync(directory, { recursive: true, force: true });
+  removeNow(directory);
   if (process.env[COVERAGE_DIR_ENV] === directory) delete process.env[COVERAGE_DIR_ENV];
   if (files.length === 0) return;
 

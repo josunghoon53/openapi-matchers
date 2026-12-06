@@ -94,6 +94,17 @@ describe('startCoverage and finishCoverage', () => {
     expect(existsSync(directory)).toBe(false);
   });
 
+  it('stops watching the process for the directory once it reported', () => {
+    const listeners = () => ['exit', 'SIGINT', 'SIGTERM', 'SIGHUP'].map((event) => process.listenerCount(event));
+    const before = listeners();
+
+    const directory = startCoverage();
+    expect(listeners()).not.toEqual(before);
+
+    finishCoverage(directory, () => {});
+    expect(listeners()).toEqual(before);
+  });
+
   it('throws when failOnUncovered is set and a response was not tested', () => {
     const directory = startCoverage();
     const output = join(scratch(), 'coverage.json');

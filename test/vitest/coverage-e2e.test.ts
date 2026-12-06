@@ -1,5 +1,5 @@
-import { spawnSync } from 'node:child_process';
-import { mkdtempSync, readFileSync } from 'node:fs';
+import { spawn, spawnSync } from 'node:child_process';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -22,6 +22,31 @@ function runProject(pool: 'forks' | 'threads', env: Record<string, string> = {})
   return { status: run.status, stdout: run.stdout + run.stderr, output };
 }
 
+/** Starts the fixture project, sends a signal once a test is running, and resolves when Vitest exits. */
+async function interruptProject(signal: NodeJS.Signals) {
+  const scratch = mkdtempSync(join(tmpdir(), 'om-e2e-signal-'));
+  const ready = join(scratch, 'ready');
+  const output = join(scratch, 'coverage.json');
+  // Vitest's own temporary files go elsewhere; the coverage directory is made in TMPDIR.
+  const temporary = join(scratch, 'tmp');
+  mkdirSync(temporary);
+  const cleanEnv = Object.fromEntries(Object.entries(process.env).filter(([name]) => !name.startsWith('VITEST')));
+  const child = spawn(process.execPath, [vitest, 'run'], {
+    cwd: project,
+    env: { ...cleanEnv, TMPDIR: temporary, OM_READY_FILE: ready, OM_OUTPUT: output },
+  });
+  let stdout = '';
+  child.stdout.on('data', (chunk) => (stdout += chunk));
+  child.stderr.on('data', (chunk) => (stdout += chunk));
+
+  const exited = new Promise<number | null>((resolve) => child.on('exit', (code) => resolve(code)));
+  while (!existsSync(ready)) await new Promise((resolve) => setTimeout(resolve, 20));
+  child.kill(signal);
+  const status = await exited;
+
+  return { status, stdout, output, leftovers: readdirSync(temporary).filter((name) => name.startsWith('openapi-matchers-')) };
+}
+
 describe('coverage with a real Vitest run', () => {
   it.each(['forks', 'threads'] as const)('merges what the test files in %s checked', (pool) => {
     const run = runProject(pool);
@@ -40,5 +65,13 @@ describe('coverage with a real Vitest run', () => {
 
     expect(run.status).not.toBe(0);
     expect(run.stdout).toContain('8 documented responses were not tested (failOnUncovered)');
+  });
+
+  it.each(['SIGINT', 'SIGTERM'] as const)('removes the coverage directory when the run gets %s', async (signal) => {
+    const run = await interruptProject(signal);
+
+    expect(run.status, run.stdout).not.toBe(0);
+    expect(run.leftovers).toEqual([]);
+    expect(existsSync(run.output)).toBe(false);
   });
 });
