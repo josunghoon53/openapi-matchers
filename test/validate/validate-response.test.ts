@@ -149,4 +149,36 @@ describe('validateResponse', () => {
       { kind: 'body', instancePath: '$', message: 'must be array, received {} (object)' },
     ]);
   });
+  it('reports a response $ref that cannot be resolved instead of passing', () => {
+    const broken = loadSpec({
+      openapi: '3.0.3',
+      paths: { '/x': { get: { responses: {
+        '204': { $ref: '#/components/responses/Missing' },
+        '200': { $ref: '#/components/responses/A' },
+      } } } },
+      components: { responses: { A: { $ref: '#/components/responses/B' }, B: { $ref: '#/components/responses/A' } } },
+    });
+
+    expect(validateResponse(broken, response({ url: '/x', status: 204, body: undefined }))).toMatchObject({
+      ok: false,
+      errors: [{ kind: 'status', message: 'the response $ref spec#/components/responses/Missing cannot be resolved', specPointer: 'spec#/paths/~1x/get/responses/204' }],
+    });
+    expect(validateResponse(broken, response({ url: '/x', headers: { 'content-type': 'text/plain' }, body: 'x' }))).toMatchObject({
+      ok: false,
+      errors: [{ kind: 'status', message: 'the response $ref spec#/components/responses/A is circular' }],
+    });
+  });
+  it('reports a path item $ref that is circular or cannot be resolved', () => {
+    const broken = loadSpec({
+      openapi: '3.0.3',
+      paths: { '/loop': { $ref: '#/paths/~1loop' }, '/missing': { $ref: '#/components/pathItems/Missing' } },
+    });
+
+    expect(validateResponse(broken, response({ url: '/loop' })).errors).toEqual([
+      { kind: 'path', instancePath: '$', message: 'the path item $ref spec#/paths/~1loop is circular', specPointer: 'spec#/paths/~1loop' },
+    ]);
+    expect(validateResponse(broken, response({ url: '/missing' })).errors).toMatchObject([
+      { kind: 'path', message: 'the path item $ref spec#/components/pathItems/Missing cannot be resolved' },
+    ]);
+  });
 });
