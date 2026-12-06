@@ -26,7 +26,13 @@ function npm(cwd, args) {
 
 function run(cwd, args, env = {}) {
   const result = spawnSync(npmCommand, [...npmPrefix, 'exec', '--', ...args], { cwd, env: { ...process.env, ...env }, encoding: 'utf8', shell });
-  return { status: result.status, output: `${result.stdout}${result.stderr}` };
+  // A spawn error or a kill by signal leaves status null: neither a pass nor the expected failure.
+  const status = result.error ? null : result.status;
+  return { status, output: `${result.error ? `${result.error.message}\n` : ''}${result.stdout ?? ''}${result.stderr ?? ''}` };
+}
+
+function failedOnUncovered(result) {
+  return result.status !== null && result.status !== 0 && result.output.includes('(failOnUncovered)');
 }
 
 function check(name, ok, output) {
@@ -52,7 +58,7 @@ try {
   let result = run(vitestDir, ['vitest', 'run']);
   check('vitest: matchers and coverage', result.status === 0 && result.output.includes('2/10 documented responses tested'), result.output);
   result = run(vitestDir, ['vitest', 'run'], { FAIL_ON_UNCOVERED: '1' });
-  check('vitest: failOnUncovered fails the run', result.status !== 0, result.output);
+  check('vitest: failOnUncovered fails the run', failedOnUncovered(result), result.output);
   result = run(vitestDir, ['tsc', '-p', '.']);
   check('vitest: types (skipLibCheck false)', result.status === 0, result.output);
 
@@ -62,7 +68,7 @@ try {
   result = run(jestDir, ['jest']);
   check('jest: matchers, jestOpenAPI and coverage', result.status === 0 && result.output.includes('2/10 documented responses tested'), result.output);
   result = run(jestDir, ['jest'], { FAIL_ON_UNCOVERED: '1' });
-  check('jest: failOnUncovered fails the run', result.status !== 0, result.output);
+  check('jest: failOnUncovered fails the run', failedOnUncovered(result), result.output);
   result = run(jestDir, ['jest', '-c', 'jest.no-globals.config.js']);
   check('jest: injectGlobals false', result.status === 0, result.output);
   result = run(jestDir, ['tsc', '-p', '.']);
