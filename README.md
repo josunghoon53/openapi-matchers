@@ -1,0 +1,216 @@
+# openapi-matchers
+
+Vitest and Jest matchers that check HTTP responses against an OpenAPI 3.0 or 3.1 document.
+
+```ts
+expect(response).toSatisfyApiSpec();
+expect(user).toSatisfySchemaInApiSpec('User');
+```
+
+A test fails when the response is not documented in the spec or its body does not match the
+documented schema:
+
+```
+expected GET /pets/2 → 200 to satisfy the API spec
+
+  $.name  is required but missing
+  $.id    must be integer, received "two" (string)
+
+  spec: openapi.yaml#/paths/~1pets~1{petId}/get/responses/200/content/application~1json
+```
+
+It is a successor to [jest-openapi](https://github.com/openapi-library/OpenAPIValidators), which is
+no longer maintained. The matcher names and arguments are the same, so most test files keep working.
+
+## Install
+
+```sh
+npm install --save-dev openapi-matchers
+```
+
+Requires Node.js 22.12 or later, and Vitest 5 or Jest 29 or later.
+
+## Vitest
+
+```ts
+// test/openapi.setup.ts
+import { setupOpenApi } from 'openapi-matchers/vitest';
+
+setupOpenApi({ spec: './openapi.yaml' });
+```
+
+```ts
+// vitest.config.ts
+import { defineConfig } from 'vitest/config';
+
+export default defineConfig({
+  test: {
+    setupFiles: ['./test/openapi.setup.ts'],
+  },
+});
+```
+
+## Jest
+
+```js
+// test/openapi.setup.js
+const { setupOpenApi } = require('openapi-matchers/jest');
+
+setupOpenApi({ spec: './openapi.yaml' });
+```
+
+```js
+// jest.config.js
+module.exports = {
+  setupFilesAfterEnv: ['./test/openapi.setup.js'],
+};
+```
+
+With `injectGlobals: false`, pass the `expect` you import from `@jest/globals`:
+
+```js
+const { expect } = require('@jest/globals');
+
+setupOpenApi({ spec: './openapi.yaml', expect });
+```
+
+### Coming from jest-openapi
+
+Change the import. The default export works the same way:
+
+```js
+import jestOpenAPI from 'openapi-matchers/jest';
+
+jestOpenAPI(path.resolve('openapi.yaml'));
+```
+
+Failure messages are worded differently from jest-openapi.
+
+## Responses you can check
+
+- supertest responses
+- axios responses
+- fetch responses, read first with `fromFetch`:
+
+  ```ts
+  import { fromFetch } from 'openapi-matchers';
+
+  expect(await fromFetch(await fetch(url))).toSatisfyApiSpec();
+  ```
+
+- Playwright `APIResponse`, read first with `fromPlaywright`:
+
+  ```ts
+  import { fromPlaywright } from 'openapi-matchers';
+
+  expect(await fromPlaywright(await request.get('/pets'), { method: 'GET' })).toSatisfyApiSpec();
+  ```
+
+- any object with `{ method, url, status, headers, body }`
+
+## Options
+
+```ts
+setupOpenApi({
+  spec: './openapi.yaml',
+  strict: true,
+  coverage: true,
+  ignorePaths: ['/health', /^\/internal\//],
+});
+```
+
+| Option | Default | |
+|---|---|---|
+| `spec` | (required) | Path of the spec file, relative to the working directory, or the spec as an object. `$ref`s to other files are followed. |
+| `strict` | `false` | Fail on response properties that the schema does not document. |
+| `coverage` | `false` | Report documented responses that no test checked. `{ failOnUncovered: true }` fails the run when there are any. `{ output }` changes the report file (default `openapi-coverage.json`). |
+| `ignorePaths` | `[]` | Paths to skip in checks and in the coverage report. |
+
+`strict` can also be set for one check:
+
+```ts
+expect(response).toSatisfyApiSpec({ strict: false });
+```
+
+### ignorePaths
+
+An entry can be a string or a regular expression.
+
+- An entry that matches a path template, such as `'/pets/{petId}'`, or the template with a server
+  base path, such as `'/v1/pets/{petId}'`, skips every response of that path. Those responses are
+  also left out of the coverage report.
+- An entry that only matches a request path, such as `'/pets/1'`, skips the requests to that path.
+  Only the responses those requests got are left out of the coverage report.
+- Strings ignore a trailing slash and the server base path: when a server URL ends in `/v1`,
+  `'/health'` also skips `/v1/health/`.
+
+## Coverage
+
+Coverage needs a global setup, because test files run in several workers.
+
+Vitest:
+
+```ts
+// vitest.config.ts
+test: {
+  setupFiles: ['./test/openapi.setup.ts'],
+  globalSetup: ['openapi-matchers/vitest/global'],
+}
+```
+
+Jest:
+
+```js
+// jest.config.js
+module.exports = {
+  setupFilesAfterEnv: ['./test/openapi.setup.js'],
+  globalSetup: 'openapi-matchers/jest/global-setup',
+  globalTeardown: 'openapi-matchers/jest/global-teardown',
+};
+```
+
+At the end of the run you get a summary, and a JSON report in `openapi-coverage.json`:
+
+```
+OpenAPI coverage (openapi.yaml): 2/10 documented responses tested
+Not tested:
+  POST /pets 201
+  GET /pets/{petId} 404
+  ...
+```
+
+A response counts as tested once a check reaches its documented status code, whether the check
+passes or not. Coverage is meant for single runs such as `vitest run`; watch mode is not supported yet.
+
+## Without a test runner
+
+```ts
+import { loadSpec, validateResponse } from 'openapi-matchers';
+
+const spec = loadSpec('./openapi.yaml');
+const result = validateResponse(spec, response, { strict: true });
+// { ok: boolean; errors: ValidationError[]; match?: { pathTemplate, method, statusKey } }
+```
+
+`validateSchema(spec, value, 'User')` checks a value against a schema in `components.schemas`.
+
+## jest-openapi issues this fixes
+
+Each has a regression test.
+
+| Issue | |
+|---|---|
+| [#226](https://github.com/openapi-library/OpenAPIValidators/issues/226) | Range (`4XX`) and `default` responses, including a shared `$ref` response |
+| [#229](https://github.com/openapi-library/OpenAPIValidators/issues/229) | A literal path segment wins over a parameter |
+| [#240](https://github.com/openapi-library/OpenAPIValidators/issues/240) | `nullable` in OpenAPI 3.0 |
+| [#247](https://github.com/openapi-library/OpenAPIValidators/issues/247) | Relative server URLs |
+| [#257](https://github.com/openapi-library/OpenAPIValidators/issues/257) | Readable `oneOf` errors: the closest branch is shown |
+| [#275](https://github.com/openapi-library/OpenAPIValidators/issues/275) | Binary bodies are not compared byte by byte |
+| [#277](https://github.com/openapi-library/OpenAPIValidators/issues/277) | String formats in OpenAPI 3.1 |
+| [#286](https://github.com/openapi-library/OpenAPIValidators/issues/286) | `:` in a path is a literal character |
+| [#288](https://github.com/openapi-library/OpenAPIValidators/issues/288) | Wildcard content types (`*/*`, `application/*`) |
+| [#299](https://github.com/openapi-library/OpenAPIValidators/issues/299) | Responses documented without a body |
+
+## License
+
+MIT
