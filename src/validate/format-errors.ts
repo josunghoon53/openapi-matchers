@@ -22,6 +22,15 @@ export interface FormatOptions {
  * The spec must be loaded with Ajv's `verbose` option so that errors carry their schema and data.
  */
 export function formatAjvErrors(spec: Spec, errors: ErrorObject[], options: FormatOptions = {}, prefix = ''): FormattedError[] {
+  return formatErrors(spec, errors, { ...options, appliesThroughAllOf: allOfWalk(spec, options.schema) }, prefix);
+}
+
+interface FormatContext extends FormatOptions {
+  /** Whether a schema checks the value at a path as part of an allOf; see allOfWalk. */
+  appliesThroughAllOf: (instancePath: string, target: unknown) => boolean;
+}
+
+function formatErrors(spec: Spec, errors: ErrorObject[], options: FormatContext, prefix: string): FormattedError[] {
   const compositions = outermostCompositions(spec, errors);
   // Errors that a failed oneOf/anyOf's branches produce are reported with that composition, so they
   // are left out below. Errors from keywords next to the composition are kept. Each branch error
@@ -81,7 +90,7 @@ function isSameError(a: ErrorObject, b: ErrorObject): boolean {
 }
 
 
-function formatCompositionError(spec: Spec, error: ErrorObject, options: FormatOptions, prefix: string): FormattedError[] {
+function formatCompositionError(spec: Spec, error: ErrorObject, options: FormatContext, prefix: string): FormattedError[] {
   const instancePath = prefix + error.instancePath;
   const parent = (error.parentSchema ?? {}) as Schema;
   const branches: unknown[] = Array.isArray(parent[error.keyword]) ? parent[error.keyword] : [];
@@ -102,7 +111,7 @@ function formatCompositionError(spec: Spec, error: ErrorObject, options: FormatO
   if (error.keyword === 'anyOf' && branches.length === 2 && nullIndex !== -1 && error.data !== null) {
     const validate = spec.compile(branches[1 - nullIndex] as Schema);
     validate(error.data);
-    return formatAjvErrors(spec, validate.errors ?? [], options, instancePath);
+    return formatErrors(spec, validate.errors ?? [], options, instancePath);
   }
 
   const index = discriminatorBranch(spec, parent, branches, error.data) ?? closestBranch(spec, branches, error.data);
@@ -114,7 +123,7 @@ function formatCompositionError(spec: Spec, error: ErrorObject, options: FormatO
       instancePath,
       message: `does not match any ${error.keyword} schema; closest is ${branchName(branches[index], error.keyword, index)}`,
     },
-    ...formatAjvErrors(spec, validate.errors ?? [], options, instancePath),
+    ...formatErrors(spec, validate.errors ?? [], options, instancePath),
   ];
 }
 
@@ -204,7 +213,7 @@ function branchName(branch: unknown, keyword: string, index: number): string {
   return schemaName ? decodeURIComponent(schemaName) : `#${fragment}`;
 }
 
-function formatError(spec: Spec, error: ErrorObject, options: FormatOptions, prefix: string): FormattedError {
+function formatError(spec: Spec, error: ErrorObject, options: FormatContext, prefix: string): FormattedError {
   const instancePath = prefix + error.instancePath;
   const params = error.params as Record<string, any>;
 
@@ -214,7 +223,7 @@ function formatError(spec: Spec, error: ErrorObject, options: FormatOptions, pre
     case 'additionalProperties':
       return {
         instancePath: `${instancePath}/${escape(params.additionalProperty)}`,
-        message: appliesThroughAllOf(spec, options.schema, instancePath, error.parentSchema)
+        message: options.appliesThroughAllOf(instancePath, error.parentSchema)
           ? `is not allowed by the schema (${options.strict ? ALL_OF_HINT_STRICT : ALL_OF_HINT})`
           : 'is not allowed by the schema',
       };
@@ -244,47 +253,98 @@ const ALL_OF_HINT_STRICT =
  * a member refers to, or a branch inside a member. The schema is walked along the path, so a schema
  * that is an allOf member elsewhere but is used directly here does not count. Ajv's schemaPath cannot
  * tell this, because it starts again at each $ref.
+ *
+ * The schemas that apply at a path are kept, so a path shares the walk with the paths above it: a
+ * body with thousands of errors in a recursive schema is walked once, not once per error.
  */
-function appliesThroughAllOf(spec: Spec, root: unknown, instancePath: string, target: unknown): boolean {
-  if (root === undefined || target === undefined) return false;
-
-  const segments = instancePath === '' ? [] : instancePath.slice(1).split('/').map(unescape);
-  const visited = new Set<string>();
-  const ids = new Map<object, number>();
-  const idOf = (object: object) => {
-    if (!ids.has(object)) ids.set(object, ids.size);
-    return ids.get(object)!;
+function allOfWalk(spec: Spec, root: unknown): (instancePath: string, target: unknown) => boolean {
+  /** The schemas that apply at a path; bit 1 is set if one is reached outside an allOf, bit 2 inside one. */
+  type Applied = Map<object, number>;
+  const cache = new Map<string, Applied>();
+  const refs = new Map<string, unknown>();
+  const resolve = (ref: string): unknown => {
+    if (!refs.has(ref)) refs.set(ref, spec.resolveRef(ref));
+    return refs.get(ref);
   };
 
-  const visit = (schema: unknown, index: number, inAllOf: boolean): boolean => {
-    if (schema === null || typeof schema !== 'object' || Array.isArray(schema)) return false;
-    const key = `${idOf(schema)}:${index}:${inAllOf}`;
-    if (visited.has(key)) return false;
-    visited.add(key);
-
-    if (index === segments.length && inAllOf && schema === target) return true;
+  const add = (applied: Applied, schema: unknown, inAllOf: boolean): void => {
+    if (schema === null || typeof schema !== 'object' || Array.isArray(schema)) return;
+    const bit = inAllOf ? 2 : 1;
+    const seen = applied.get(schema) ?? 0;
+    if (seen & bit) return;
+    applied.set(schema, seen | bit);
 
     const object = schema as Schema;
-    const here: Array<[unknown, boolean]> = [];
-    if (typeof object.$ref === 'string') here.push([spec.resolveRef(object.$ref), inAllOf]);
-    for (const member of arrayOf(object.allOf)) here.push([member, true]);
-    for (const branch of [...arrayOf(object.oneOf), ...arrayOf(object.anyOf)]) here.push([branch, inAllOf]);
-    for (const conditional of [object.if, object.then, object.else]) here.push([conditional, inAllOf]);
-    for (const dependent of Object.values(isRecord(object.dependentSchemas) ? object.dependentSchemas : {})) here.push([dependent, inAllOf]);
-    if (here.some(([next, nextInAllOf]) => visit(next, index, nextInAllOf))) return true;
-
-    if (index === segments.length) return false;
-    const segment = segments[index]!;
-    const below: unknown[] = [object.additionalProperties, object.items];
-    if (isRecord(object.properties)) below.push(object.properties[segment]);
-    for (const [pattern, value] of Object.entries(isRecord(object.patternProperties) ? object.patternProperties : {})) {
-      if (matches(pattern, segment)) below.push(value);
-    }
-    if (/^\d+$/.test(segment)) below.push(arrayOf(object.prefixItems)[Number(segment)]);
-    return below.some((next) => visit(next, index + 1, false));
+    if (typeof object.$ref === 'string') add(applied, resolve(object.$ref), inAllOf);
+    for (const member of arrayOf(object.allOf)) add(applied, member, true);
+    for (const branch of [...arrayOf(object.oneOf), ...arrayOf(object.anyOf)]) add(applied, branch, inAllOf);
+    for (const conditional of [object.if, object.then, object.else]) add(applied, conditional, inAllOf);
+    for (const dependent of Object.values(isRecord(object.dependentSchemas) ? object.dependentSchemas : {})) add(applied, dependent, inAllOf);
   };
 
-  return visit(root, 0, false);
+  // Paths that lead to the same schemas share them, so a step from those schemas is taken once.
+  const ids = new Map<object, number>();
+  const idOf = (schema: object) => ids.get(schema) ?? (ids.set(schema, ids.size), ids.size - 1);
+  const states = new Map<string, Applied>();
+  const steps = new Map<Applied, Map<string, Applied>>();
+
+  const intern = (applied: Applied): Applied => {
+    const key = [...applied].map(([schema, bits]) => `${idOf(schema)}:${bits}`).sort().join(',');
+    const known = states.get(key);
+    if (known !== undefined) return known;
+    states.set(key, applied);
+    return applied;
+  };
+
+  const step = (from: Applied, segment: string): Applied => {
+    const known = steps.get(from)?.get(segment);
+    if (known !== undefined) return known;
+
+    const applied: Applied = new Map();
+    // A schema below starts outside any allOf: a closed schema used as a property is not an allOf member.
+    for (const schema of from.keys()) {
+      for (const next of below(schema as Schema, segment)) add(applied, next, false);
+    }
+
+    const result = intern(applied);
+    if (!steps.has(from)) steps.set(from, new Map());
+    steps.get(from)!.set(segment, result);
+    return result;
+  };
+
+  const appliedAt = (instancePath: string): Applied => {
+    const cached = cache.get(instancePath);
+    if (cached !== undefined) return cached;
+
+    let applied: Applied;
+    if (instancePath === '') {
+      applied = new Map();
+      add(applied, root, false);
+      applied = intern(applied);
+    } else {
+      const slash = instancePath.lastIndexOf('/');
+      applied = step(appliedAt(instancePath.slice(0, slash)), unescape(instancePath.slice(slash + 1)));
+    }
+
+    cache.set(instancePath, applied);
+    return applied;
+  };
+
+  return (instancePath, target) => {
+    if (root === undefined || target === null || typeof target !== 'object') return false;
+    return ((appliedAt(instancePath).get(target) ?? 0) & 2) !== 0;
+  };
+}
+
+/** The schemas of `object` that apply to its value's property or item `segment`. */
+function below(object: Schema, segment: string): unknown[] {
+  const result: unknown[] = [object.additionalProperties, object.items];
+  if (isRecord(object.properties)) result.push(object.properties[segment]);
+  for (const [pattern, value] of Object.entries(isRecord(object.patternProperties) ? object.patternProperties : {})) {
+    if (matches(pattern, segment)) result.push(value);
+  }
+  if (/^\d+$/.test(segment)) result.push(arrayOf(object.prefixItems)[Number(segment)]);
+  return result;
 }
 
 const arrayOf = (value: unknown): unknown[] => (Array.isArray(value) ? value : []);
