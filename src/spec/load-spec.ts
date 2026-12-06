@@ -102,11 +102,38 @@ function parseFile(path: string): unknown {
   }
 }
 
+// Keys whose values are data, so a `$ref` in them is not a reference. `value` and `dataValue` are
+// the data of an Example Object; `examples` is data only in a schema, where it is an array.
+const DATA_KEYS = new Set(['example', 'default', 'enum', 'const', 'value', 'dataValue']);
+// Keys whose values map names to schemas or other OpenAPI objects. A name in them is not a keyword,
+// so `properties: { default: ... }` is a property named "default", not a default value.
+const NAME_MAP_KEYS = new Set([
+  'properties',
+  'patternProperties',
+  'dependentSchemas',
+  'schemas',
+  '$defs',
+  'definitions',
+  'paths',
+  'webhooks',
+  'pathItems',
+  'responses',
+  'content',
+  'headers',
+  'links',
+  'callbacks',
+  'encoding',
+  'parameters',
+  'requestBodies',
+  'securitySchemes',
+  'examples',
+]);
+
 /**
  * Makes every `$ref` absolute, so any schema in the spec can be compiled on its own.
  * Calls `found` with the file part of each reference.
  */
-function rewriteRefs(node: unknown, base: string, found: (file: string) => void): void {
+function rewriteRefs(node: unknown, base: string, found: (file: string) => void, isNameMap = false): void {
   if (Array.isArray(node)) {
     for (const item of node) rewriteRefs(item, base, found);
     return;
@@ -119,12 +146,16 @@ function rewriteRefs(node: unknown, base: string, found: (file: string) => void)
   const object = node as Record<string, unknown>;
 
   for (const [key, value] of Object.entries(object)) {
-    if (key === '$ref' && typeof value === 'string') {
+    if (isNameMap) {
+      rewriteRefs(value, base, found);
+    } else if (key === '$ref' && typeof value === 'string') {
       const absolute = absoluteRef(value, base);
       object[key] = absolute;
       found(absolute.split('#')[0]!);
+    } else if (DATA_KEYS.has(key) || (key === 'examples' && Array.isArray(value))) {
+      continue;
     } else {
-      rewriteRefs(value, base, found);
+      rewriteRefs(value, base, found, NAME_MAP_KEYS.has(key));
     }
   }
 }

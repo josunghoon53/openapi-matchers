@@ -89,4 +89,36 @@ describe('loadSpec', () => {
       expect(() => loadSpec({ openapi: '3.2.0', paths: {}, $self: 'https://e.com/api' })).not.toThrow();
     });
   });
+
+  describe('$ref in example data', () => {
+    it('leaves $ref keys in examples, defaults, enum and const values alone', () => {
+      const spec = loadSpec(fixture('example-refs.yaml'));
+      const media = (spec.document.paths as any)['/things'].get.responses['200'].content['application/json'];
+
+      expect(media.example).toEqual({ $ref: './does-not-exist.yaml' });
+      expect(media.examples.inline.value).toEqual({ $ref: './missing-value.yaml' });
+      expect(media.schema.default).toEqual({ $ref: './missing-default.yaml' });
+      expect(media.schema.examples).toEqual([{ $ref: './missing-schema-examples.yaml' }]);
+      expect(media.schema.const).toEqual({ $ref: './missing-const.yaml' });
+      expect(media.schema.enum).toEqual([{ $ref: './missing-enum.yaml' }]);
+    });
+
+    it('still rewrites a reference to an Example Object and to a property named like a keyword', () => {
+      const spec = loadSpec(fixture('example-refs.yaml'));
+      const media = (spec.document.paths as any)['/things'].get.responses['200'].content['application/json'];
+
+      expect(media.examples.shared.$ref).toBe(`${spec.rootKey}#/components/examples/Shared`);
+      expect(spec.resolveRef(media.examples.shared.$ref)).toEqual({ value: { $ref: './missing-shared-value.yaml' } });
+      expect(media.schema.properties.default.$ref).toBe(`${spec.rootKey}#/components/schemas/Thing`);
+    });
+
+    it('accepts an object spec whose example data contains a $ref to a file', () => {
+      const source = {
+        openapi: '3.0.3',
+        paths: {},
+        components: { schemas: { A: { type: 'object', example: { $ref: './a.yaml' }, default: { $ref: './b.yaml' } } } },
+      };
+      expect(() => loadSpec(source)).not.toThrow();
+    });
+  });
 });
