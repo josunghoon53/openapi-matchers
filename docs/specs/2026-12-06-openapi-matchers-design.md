@@ -52,7 +52,8 @@ openapi-matchers            핵심 엔진 (러너와 무관)
 openapi-matchers/vitest     Vitest 매처 등록, setupOpenApi
 openapi-matchers/vitest/global   Vitest globalSetup (커버리지 집계)
 openapi-matchers/jest       Jest 매처 등록, setupOpenApi, 원본 호환 기본 내보내기
-openapi-matchers/jest/teardown   Jest globalTeardown (커버리지 집계)
+openapi-matchers/jest/global-setup     Jest globalSetup (커버리지 디렉터리 준비)
+openapi-matchers/jest/global-teardown  Jest globalTeardown (커버리지 집계)
 ```
 
 ESM과 CJS를 모두 내보낸다(원본 #265).
@@ -118,9 +119,10 @@ interface NormalizedResponse {
 
 ### ⑥ 커버리지 수집기
 - 단위는 (경로 템플릿, 메서드, 상태 코드)다. `default`와 `NXX`는 그 키 그대로 하나의 항목으로 센다.
-- Vitest와 Jest는 테스트 파일을 여러 워커에서 실행한다. 그래서 각 워커는 검증 기록을 임시 디렉터리에 JSON으로 쓰고, `globalSetup` 정리 단계(Vitest)나 `globalTeardown`(Jest)이 이를 합쳐 보고한다.
-- 출력은 콘솔 요약과 `openapi-coverage.json`이다.
-- `ignorePaths`에 있는 경로는 검증과 커버리지 모두에서 뺀다.
+- Vitest와 Jest는 테스트 파일을 여러 워커에서 실행한다. 그래서 전역 setup이 임시 디렉터리를 만들어 환경 변수 `OPENAPI_MATCHERS_COVERAGE_DIR`로 워커에 넘긴다. 각 워커는 문서화된 응답 목록과 자기가 검증한 응답을 그 디렉터리에 JSON으로 쓰고, `globalSetup` 정리 단계(Vitest)나 `globalTeardown`(Jest)이 이를 합쳐 보고한다. teardown은 스펙을 다시 읽지 않는다.
+- `coverage`를 켰는데 전역 setup이 없으면 `setupOpenApi`가 바로 실패하고, 추가할 설정을 알려 준다.
+- 출력은 콘솔 요약과 `openapi-coverage.json`이다. JSON은 `{ specs: [{ spec, total, covered, uncovered }] }` 형태다.
+- `ignorePaths`에 있는 경로는 검증과 커버리지 모두에서 뺀다. 문자열은 경로 템플릿(`/pets/{petId}`)이나 요청 경로(`/health`)와 정확히 같을 때, 정규식은 둘 중 하나에 맞을 때 무시한다. 무시한 응답은 매처를 통과한다.
 
 ## 5. 사용법 API
 
@@ -153,7 +155,7 @@ setupOpenApi({
   coverage: true,
 });
 ```
-Jest도 `openapi-matchers/jest`에서 같은 `setupOpenApi`를 쓴다. `globalTeardown`에는 `openapi-matchers/jest/teardown`을 등록한다.
+Jest도 `openapi-matchers/jest`에서 같은 `setupOpenApi`를 쓴다. 커버리지를 쓰려면 `globalSetup`에 `openapi-matchers/jest/global-setup`, `globalTeardown`에 `openapi-matchers/jest/global-teardown`을 등록한다.
 
 ### 옵션
 | 옵션 | 타입 | 기본값 | 의미 |
