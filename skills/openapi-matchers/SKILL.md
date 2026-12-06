@@ -78,7 +78,13 @@ Other first lines:
 
 Enable `coverage: true` and the global setup (`openapi-matchers/vitest/global`, or
 `openapi-matchers/jest/global-setup` and `global-teardown`). After a full run, `openapi-coverage.json`
-lists the documented responses no test checked under `uncovered`; each is a test to write. Watch mode reports only
-the files that ran, so read the report from a full run.
+lists the documented responses no test checked under `uncovered`. Each entry has `method`, `path`,
+`status`, `specPointer` (the documented response, with its schema) and, when the spec has them,
+`operationId` and `summary` (search the code for the operationId to find the handler).
+
+Work through it as a to-do list: write a test that makes the API return that status, check it with
+`toSatisfyApiSpec()`, and rerun. Start with 2XX and the 4XX a client can cause (404, 400, 422).
+A `default` or 5XX response often cannot be reached without breaking something on purpose; say so
+rather than forcing one. Watch mode reports only the files that ran, so read the report from a full run.
 
 More: the package README (`node_modules/openapi-matchers/README.md`).

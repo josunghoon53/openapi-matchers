@@ -30,8 +30,8 @@ function runWatch(env: Record<string, string> = {}) {
   return { status: run.status, stdout, steps, reports, leftovers };
 }
 
-const getPets = { path: '/pets', method: 'GET', status: '200' };
-const getPet = { path: '/pets/{petId}', method: 'GET', status: '200' };
+const getPets = { path: '/pets', method: 'GET', status: '200', specPointer: '../petstore-30.yaml#/paths/~1pets/get/responses/200' };
+const getPet = { path: '/pets/{petId}', method: 'GET', status: '200', specPointer: '../petstore-30.yaml#/paths/~1pets~1{petId}/get/responses/200' };
 
 // Each test starts Vitest in watch mode several times; on Windows that alone takes about 5 seconds.
 describe('coverage in Vitest watch mode', { timeout: 30_000 }, () => {

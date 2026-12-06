@@ -48,3 +48,24 @@ describe('specIdentity', () => {
     expect(specIdentity(loadSpec(a))).toBe(specIdentity(loadSpec(b)));
   });
 });
+
+describe('listOperations details', () => {
+  it('says where each response is documented, and names the operation when the spec does', () => {
+    const spec = loadSpec({
+      openapi: '3.1.0',
+      info: { title: 't', version: '1' },
+      paths: {
+        '/pets/{petId}': {
+          get: { operationId: 'getPet', summary: 'Find a pet', responses: { '200': { description: 'ok' }, '404': { description: 'no' } } },
+          delete: { responses: { '204': { description: 'gone' } } },
+        },
+      },
+    });
+
+    expect(listOperations(spec)).toEqual([
+      { path: '/pets/{petId}', method: 'GET', status: '200', specPointer: 'spec#/paths/~1pets~1{petId}/get/responses/200', operationId: 'getPet', summary: 'Find a pet' },
+      { path: '/pets/{petId}', method: 'GET', status: '404', specPointer: 'spec#/paths/~1pets~1{petId}/get/responses/404', operationId: 'getPet', summary: 'Find a pet' },
+      { path: '/pets/{petId}', method: 'DELETE', status: '204', specPointer: 'spec#/paths/~1pets~1{petId}/delete/responses/204' },
+    ]);
+  });
+});

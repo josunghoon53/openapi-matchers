@@ -17,6 +17,9 @@ All notable changes to this project are documented here. The format follows
 - Each body error in a failure message is followed by the schema that rejected the value, such as
   `at openapi.yaml#/components/schemas/Pet/properties/id`, also when it was reached through a `$ref`
   or is in another file. `validateResponse()` returns it as `ValidationError.schemaPointer`.
+- Each response in the JSON coverage report has `specPointer`, and `operationId` and `summary` when
+  the spec has them, so an untested response says where it is documented and which handler serves it.
+- An agent skill (`skills/openapi-matchers/SKILL.md`) and `llms.txt`, both in the package.
 
 ## [0.1.0] - 2026-12-07
 

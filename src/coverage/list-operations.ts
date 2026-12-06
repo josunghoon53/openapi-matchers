@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 
 import { HTTP_METHODS } from '../match/match-operation.js';
 import { deref } from '../spec/deref.js';
+import { toPointer } from '../spec/pointer.js';
 import type { JsonObject, Spec } from '../types.js';
 
 /** One documented response: a path template, a method and a responses key ("200", "4XX", "default"). */
@@ -9,6 +10,13 @@ export interface CoverageItem {
   path: string;
   method: string;
   status: string;
+  /**
+   * Added by listOperations, so that an untested response in the JSON report says where it is
+   * documented and which handler serves it: "openapi.yaml#/paths/~1pets/get/responses/404".
+   */
+  specPointer?: string;
+  operationId?: string;
+  summary?: string;
 }
 
 /** Lists every documented response of every operation, in spec order. */
@@ -23,8 +31,13 @@ export function listOperations(spec: Spec): CoverageItem[] {
       const operation = pathItem[method] as JsonObject | undefined;
       if (!operation || typeof operation !== 'object') continue;
 
+      const about = {
+        ...(typeof operation.operationId === 'string' ? { operationId: operation.operationId } : {}),
+        ...(typeof operation.summary === 'string' ? { summary: operation.summary } : {}),
+      };
       for (const status of Object.keys(operation.responses ?? {})) {
-        items.push({ path, method: method.toUpperCase(), status });
+        const specPointer = `${spec.name}${toPointer(['paths', path, method, 'responses', status])}`;
+        items.push({ path, method: method.toUpperCase(), status, specPointer, ...about });
       }
     }
   }

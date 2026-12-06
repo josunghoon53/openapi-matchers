@@ -257,6 +257,15 @@ Not tested:
 A response counts as tested once a check reaches its documented status code, whether the check
 passes or not.
 
+In the JSON report, each response in `covered` and `uncovered` says where it is documented, and
+names the operation when the spec does, so the untested list can be worked through as a to-do list:
+
+```json
+{ "path": "/pets/{petId}", "method": "GET", "status": "404",
+  "specPointer": "openapi.yaml#/paths/~1pets~1{petId}/get/responses/404",
+  "operationId": "getPet", "summary": "Find a pet by id" }
+```
+
 If a Vitest run is cancelled before all tests ran (Ctrl+C in the terminal, `--bail`), no report
 is written and `failOnUncovered` does not apply; a line says why. A report from an earlier run
 stays as it was. Jest does not tell the global teardown that a run stopped early (`--bail`, or a
