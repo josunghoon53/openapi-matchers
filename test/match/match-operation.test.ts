@@ -56,6 +56,11 @@ describe('matchOperation', () => {
     expect(serverBasePaths(document)).toContain('/a0/b0');
   });
 
+  it('works out the server base paths of a document once', () => {
+    const document = { openapi: '3.1.0', servers: [{ url: '/v1' }], paths: {} };
+    expect(serverBasePaths(document)).toBe(serverBasePaths(document));
+  });
+
   it('reports the documented methods when the method is missing', () => {
     expect(matchOperation(petstore, 'PATCH', '/pets/42', noRefs)).toEqual({
       kind: 'method-not-allowed',

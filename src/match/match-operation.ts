@@ -76,8 +76,20 @@ export function requestPaths(document: OpenApiDocument, url: string): Array<{ ba
   return paths;
 }
 
+// A loaded spec's document does not change, so its base paths are worked out once.
+const basePathsByDocument = new WeakMap<OpenApiDocument, readonly string[]>();
+
 /** The base paths of `servers` ("" for a server at the root), longest first. */
-export function serverBasePaths(document: OpenApiDocument): string[] {
+export function serverBasePaths(document: OpenApiDocument): readonly string[] {
+  let cached = basePathsByDocument.get(document);
+  if (cached === undefined) {
+    cached = computeBasePaths(document);
+    basePathsByDocument.set(document, cached);
+  }
+  return cached;
+}
+
+function computeBasePaths(document: OpenApiDocument): string[] {
   const bases = (document.servers ?? []).flatMap((server) =>
     serverUrls(server).map((url) => {
       try {
