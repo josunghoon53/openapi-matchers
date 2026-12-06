@@ -31,6 +31,8 @@ let state: MatcherState | undefined;
  * `globalSetupHint` tells the user what to add when coverage is on without the global setup.
  */
 export function configure(options: OpenApiOptions, globalSetupHint: string): void {
+  // A setup that fails must not leave the previous spec in use.
+  state = undefined;
   const spec = loadSpec(typeof options.spec === 'string' ? resolve(options.spec) : options.spec);
   const ignorePaths = options.ignorePaths ?? [];
 

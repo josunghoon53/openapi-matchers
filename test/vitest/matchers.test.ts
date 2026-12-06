@@ -119,6 +119,13 @@ describe('coverage (Vitest)', () => {
     );
   });
 
+  it('does not keep the previous setup when a new one fails', () => {
+    setupOpenApi({ spec: petstore });
+
+    expect(() => setupOpenApi({ spec: petstore, coverage: true })).toThrow('coverage needs the global setup');
+    expect(() => expect(response()).toSatisfyApiSpec()).toThrow('toSatisfyApiSpec needs a spec');
+  });
+
   it('records each documented response a test checked, but not ignored paths', () => {
     const directory = mkdtempSync(join(tmpdir(), 'om-matchers-test-'));
     process.env[COVERAGE_DIR_ENV] = directory;

@@ -27,6 +27,7 @@ export function finishCoverage(directory: string, log: (message: string) => void
   const files = readCoverageFiles(directory, log);
 
   rmSync(directory, { recursive: true, force: true });
+  if (process.env[COVERAGE_DIR_ENV] === directory) delete process.env[COVERAGE_DIR_ENV];
   if (files.length === 0) return;
 
   const reports = mergeBySpec(files);

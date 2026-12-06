@@ -133,6 +133,16 @@ describe('startCoverage and finishCoverage', () => {
     expect(existsSync(directory)).toBe(false);
   });
 
+  it('clears the environment variable when it points to the directory it removed', () => {
+    const directory = startCoverage();
+    finishCoverage(directory, () => {});
+    expect(process.env[COVERAGE_DIR_ENV]).toBeUndefined();
+
+    const other = startCoverage();
+    finishCoverage(scratch(), () => {});
+    expect(process.env[COVERAGE_DIR_ENV]).toBe(other);
+  });
+
   it('does nothing when no worker turned coverage on', () => {
     const directory = startCoverage();
     const logs: string[] = [];
