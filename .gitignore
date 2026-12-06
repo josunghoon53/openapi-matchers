@@ -3,3 +3,4 @@ dist
 /coverage
 openapi-coverage.json
 examples/*/package-lock.json
+/.cache

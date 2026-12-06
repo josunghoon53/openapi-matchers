@@ -54,3 +54,19 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run test:examples
+  real-specs:
+    name: Public OpenAPI specs
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      # The specs are pinned by commit and SHA-256 in the manifest, so the cache only changes with it.
+      - uses: actions/cache@v6
+        with:
+          path: .cache/real-specs
+          key: real-specs-${{ hashFiles('test/real-specs/manifest.ts') }}
+      - run: npm ci
+      - run: npm run test:specs

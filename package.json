@@ -101,6 +101,7 @@
     "test": "vitest run",
     "test:package": "node e2e/run.mjs",
     "test:examples": "node e2e/run.mjs examples",
+    "test:specs": "vitest run --config test/real-specs/vitest.config.ts",
     "typecheck": "tsc -p .",
     "lint:package": "npm run build && publint && attw --pack .",
     "prepack": "npm run build"
