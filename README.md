@@ -25,6 +25,8 @@ with Jest, usually only the import changes ([migration guide](docs/migrating-fro
 including a move to Vitest). On top of that:
 
 - **Vitest** as well as Jest.
+- **Fastify `app.inject()`** responses are passed as is, like supertest and axios, and the spec can be the
+  document `@fastify/swagger` builds ([example](examples/fastify)).
 - **OpenAPI 3.1**, and `$ref`s to other files.
 - **Failure messages that point at the field**, and at the closest branch of a `oneOf`.
 - **[Response headers](#response-headers)** are checked against the spec too.
