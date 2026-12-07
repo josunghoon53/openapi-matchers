@@ -25,11 +25,12 @@ match their schemas.
    ```
 
    With NestJS, pass the document `SwaggerModule.createDocument` builds: `setupOpenApi({ spec: document })`.
+   With Fastify and `@fastify/swagger`, build the app, `await app.ready()`, and pass `app.swagger()`: `setupOpenApi({ spec: app.swagger() })`.
 
 ## Write a check
 
 ```ts
-const response = await request(app).get('/pets/1'); // supertest or axios: pass as is
+const response = await request(app).get('/pets/1'); // supertest, axios or Fastify app.inject(): pass as is
 expect(response).toSatisfyApiSpec();
 
 expect(await fromFetch(await fetch(url))).toSatisfyApiSpec();                           // fetch

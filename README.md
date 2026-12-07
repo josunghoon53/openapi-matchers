@@ -125,6 +125,8 @@ keys (it fails because it has no `paths`).
 ## Responses you can check
 
 - supertest responses
+- Fastify `app.inject()` responses, passed as is: `expect(await app.inject({ url: '/pets/1' })).toSatisfyApiSpec()`.
+  The chained form `app.inject().get('/pets/1')` works too.
 - axios responses. axios parses a body that looks like JSON even when it is `text/plain`, so in Node
   the text `"1.50"` arrives as the number `1.5`, and such a body is not checked against a string
   schema. To check text bodies, keep them as text with `responseType: 'text'` or
@@ -214,6 +216,12 @@ breaks the spec (`.not.toSatisfyApiSpec()` and the failure message).
   (`fromFetch`) and Playwright's API client (`fromPlaywright`), under Vitest (`vitest/`) and Jest
   (`jest/`). Playwright uses `request.newContext()` from `playwright-core`, which sends plain HTTP
   requests, so no browser is downloaded.
+- [examples/fastify](examples/fastify): a Fastify app checked with `app.inject()`. The spec is the
+  document `@fastify/swagger` builds from the route schemas (`app.swagger()`), passed to
+  `setupOpenApi({ spec })` in a Vitest setup file. With Jest, build the app and call `setupOpenApi`
+  in a `beforeAll` of the setup file instead, since Jest setup files cannot wait for the app at the top level.
+  The tests show two responses Fastify sends that its route schemas do not document: a 409 from a
+  handler and the 400 Fastify returns for an invalid body.
 - [examples/nest](examples/nest): a NestJS app. The spec is the document `@nestjs/swagger` builds from
   the decorators (`SwaggerModule.createDocument`), passed to `setupOpenApi({ spec })` as an object.
   It runs on Vitest with SWC, the setup NestJS 12 recommends. NestJS 12 packages are ESM only, and Jest
