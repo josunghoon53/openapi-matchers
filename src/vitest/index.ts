@@ -5,6 +5,7 @@ import { type MswEventSource, type ValidateMswOptions, watchMswResponses } from 
 import { configure, type OpenApiOptions } from '../runtime/state.js';
 import type { ValidateOptions } from '../types.js';
 
+export { OpenApiMockError } from '../runtime/msw.js';
 export type { MswEventSource, OpenApiOptions, ValidateMswOptions };
 
 /** Loads the spec and registers toSatisfyApiSpec and toSatisfySchemaInApiSpec. Call it in a setup file. */

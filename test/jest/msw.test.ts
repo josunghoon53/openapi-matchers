@@ -26,6 +26,7 @@ it('hooks into the afterEach and afterAll of Jest', async () => {
     await expect(hooks.afterEach!()).rejects.toThrow('$.name  is required but missing');
     await expect(hooks.afterAll!()).resolves.toBeUndefined();
   } finally {
+    await hooks.afterAll?.();
     server.close();
   }
 });

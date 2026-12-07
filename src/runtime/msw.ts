@@ -106,7 +106,7 @@ export function watchMswResponses(server: MswEventSource, options: ValidateMswOp
     collected.push({ response: normalized, errors, startedIn: test });
   }
 
-  async function report(): Promise<void> {
+  async function report(final = false): Promise<void> {
     while (pending.size > 0) await Promise.all([...pending]);
 
     const found = collected.splice(0);
@@ -121,7 +121,7 @@ export function watchMswResponses(server: MswEventSource, options: ValidateMswOp
         : [
             formatMockViolations(
               found.map(({ startedIn: test, ...violation }) =>
-                test !== undefined && test !== current ? { ...violation, requestedIn: test } : violation,
+                test !== undefined && (final || test !== current) ? { ...violation, requestedIn: test } : violation,
               ),
             ),
           ];
@@ -134,7 +134,7 @@ export function watchMswResponses(server: MswEventSource, options: ValidateMswOp
   hooks.afterAll(async () => {
     server.events.removeListener('request:start', onStart);
     server.events.removeListener('response:mocked', onMocked);
-    await report();
+    await report(true);
   });
 }
 

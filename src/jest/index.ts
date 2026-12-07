@@ -4,6 +4,7 @@ import { type MswEventSource, type TestHooks, type ValidateMswOptions, watchMswR
 import { configure, type OpenApiOptions } from '../runtime/state.js';
 import type { ValidateOptions } from '../types.js';
 
+export { OpenApiMockError } from '../runtime/msw.js';
 export type { MswEventSource, OpenApiOptions, ValidateMswOptions };
 
 export interface JestExpect {

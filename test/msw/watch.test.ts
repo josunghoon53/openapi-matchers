@@ -222,6 +222,15 @@ describe('watchMswResponses', () => {
     await expect(runner.afterAll()).rejects.toThrow('requested in: last test');
   });
 
+  it('names the test in afterAll even when the runner still reports it as current', async () => {
+    const runner = start([pet({ id: 1 })]);
+
+    runner.startTest('last test');
+    await fetch('https://api.example.com/pets/1');
+
+    await expect(runner.afterAll()).rejects.toThrow('requested in: last test');
+  });
+
   it('stops listening after afterAll', async () => {
     const runner = start([pet({ id: 1 })]);
     await runner.afterAll();

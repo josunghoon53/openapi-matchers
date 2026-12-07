@@ -1,7 +1,7 @@
 import { http, HttpResponse } from 'msw';
 import { expect, test } from 'vitest';
 
-import { server } from './server.js';
+import { late, server } from './server.js';
 
 test('mock that matches the spec', async () => {
   const pet = await (await fetch('https://api.example.com/v1/pets/1')).json();
@@ -21,7 +21,7 @@ test('request the test does not wait for', async () => {
   server.use(
     http.get('https://api.example.com/v1/pets/:petId', async () => {
       handled();
-      await new Promise((resolve) => setTimeout(resolve, 50));
+      await late.gate;
       return HttpResponse.json({ id: 'late' });
     }),
   );
@@ -31,5 +31,7 @@ test('request the test does not wait for', async () => {
 });
 
 test('test that runs while the late response arrives', async () => {
-  await new Promise((resolve) => setTimeout(resolve, 100));
+  const mocked = new Promise((resolve) => server.events.on('response:mocked', resolve));
+  late.release();
+  await mocked;
 });
