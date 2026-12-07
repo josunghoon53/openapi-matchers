@@ -4,6 +4,14 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [0.4.1] - 2026-12-08
+
+### Added
+
+- A [migration guide from jest-openapi](docs/migrating-from-jest-openapi.md): the steps for Jest, moving to
+  Vitest at the same time, and what can change after switching. The README, `llms.txt` and the agent
+  skill link to it, and the skill describes the migration for coding agents.
+
 ## [0.4.0] - 2026-12-07
 
 ### Added
@@ -81,6 +89,7 @@ First release.
 - `validateResponse()` for use without a test runner.
 - Fixes for 13 open jest-openapi issues, each with a regression test (see the README).
 
+[0.4.1]: https://github.com/josunghoon53/openapi-matchers/compare/v0.4.0...v0.4.1
 [0.4.0]: https://github.com/josunghoon53/openapi-matchers/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/josunghoon53/openapi-matchers/compare/v0.2.1...v0.3.0
 [0.2.1]: https://github.com/josunghoon53/openapi-matchers/compare/v0.2.0...v0.2.1
