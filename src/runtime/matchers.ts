@@ -13,7 +13,7 @@ export interface MatcherResult {
   message: () => string;
 }
 
-/** expect(response).toSatisfyApiSpec(): the response is documented and its body matches. */
+/** expect(response).toSatisfyApiSpec(): the response is documented and its headers and body match. */
 export function toSatisfyApiSpec(received: unknown, options: ValidateOptions = {}): MatcherResult {
   const state = getState('toSatisfyApiSpec');
   const response = normalizeResponse(received);
@@ -43,7 +43,10 @@ export function toSatisfyApiSpec(received: unknown, options: ValidateOptions = {
     return ignored;
   }
 
-  const result = validateResponse(state.spec, response, { strict: options.strict ?? state.strict });
+  const result = validateResponse(state.spec, response, {
+    strict: options.strict ?? state.strict,
+    checkHeaders: options.checkHeaders ?? state.checkHeaders,
+  });
   const { match } = result;
 
   if (match?.statusKey) {

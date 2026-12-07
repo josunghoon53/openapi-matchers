@@ -3,14 +3,16 @@ import { isJsonMediaType } from '../media-type.js';
 import { normalizeResponse } from '../response/normalize-response.js';
 import { deref, derefChain } from '../spec/deref.js';
 import { toDisplayPath, toPointer } from '../spec/pointer.js';
-import type { OperationMatch, Spec, ValidateOptions, ValidationError, ValidationResult } from '../types.js';
+import type { JsonObject, OperationMatch, Spec, ValidateOptions, ValidationError, ValidationResult } from '../types.js';
+import { coerceHeaderValue } from './coerce-header.js';
 import { findUndocumentedProperties } from './find-undocumented.js';
 import { formatAjvErrors, type FormattedError } from './format-errors.js';
 import { selectContent, selectResponse } from './select-response.js';
 
 /**
  * Checks a response against the spec: the path and method must be documented, the status code
- * must be documented, and the body must match the schema of its content type.
+ * must be documented, the documented headers must match their schemas, and the body must match the
+ * schema of its content type.
  */
 export function validateResponse(spec: Spec, response: unknown, options: ValidateOptions = {}): ValidationResult {
   const res = normalizeResponse(response);
@@ -52,37 +54,89 @@ export function validateResponse(spec: Spec, response: unknown, options: Validat
     return failure([error(spec, 'status', responsePath, unresolvedMessage(spec, 'response', selection.ref, selection.reason))], match);
   }
 
+  // Header errors come first and do not stop the body check, so both are reported at once.
+  const headerErrors = options.checkHeaders === false ? [] : checkHeaders(spec, selection.definition, responsePath, res.headers);
+  const result = (errors: ValidationError[]) => {
+    const all = [...headerErrors, ...errors];
+    return all.length > 0 ? failure(all, match) : success(match);
+  };
+
   const content = selectContent(selection.definition, res.headers['content-type']);
 
   if (content.kind === 'no-content') {
     if (options.strict && res.body !== undefined) {
-      return failure([error(spec, 'body', responsePath, 'the response has a body, but the spec documents none (strict)')], match);
+      return result([error(spec, 'body', responsePath, 'the response has a body, but the spec documents none (strict)')]);
     }
-    return success(match);
+    return result([]);
   }
 
   if (content.kind === 'content-type-not-documented') {
-    return failure(
-      [error(spec, 'content-type', [...responsePath, 'content'], `content-type ${content.received ?? '(none)'} is not documented. Documented content types: ${content.documented.join(', ')}`)],
-      match,
-    );
+    return result([
+      error(spec, 'content-type', [...responsePath, 'content'], `content-type ${content.received ?? '(none)'} is not documented. Documented content types: ${content.documented.join(', ')}`),
+    ]);
   }
 
   const schemaPath = [...responsePath, 'content', content.mediaType];
 
   if (res.body === undefined) {
-    return failure([error(spec, 'body', schemaPath, 'the response has no body, but the spec documents one')], match);
+    return result([error(spec, 'body', schemaPath, 'the response has no body, but the spec documents one')]);
   }
 
   if (content.schema === undefined || !shouldValidateBody(spec, content.mediaType, content.schema, res.body)) {
-    return success(match);
+    return result([]);
   }
 
-  const errors = checkValue(spec, content.schema, res.body, options).map(({ instancePath, message, schemaPointer }) =>
-    error(spec, 'body', schemaPath, message, instancePath, schemaPointer),
+  return result(
+    checkValue(spec, content.schema, res.body, options).map(({ instancePath, message, schemaPointer }) =>
+      error(spec, 'body', schemaPath, message, instancePath, schemaPointer),
+    ),
   );
+}
 
-  return errors.length > 0 ? failure(errors, match) : success(match);
+/**
+ * Checks the headers a response definition documents. Header names are compared in lower case.
+ * A missing header fails only when it is required; headers the spec does not document never fail.
+ * `Content-Type` (which OpenAPI says to ignore here) and headers described with `content` are skipped.
+ */
+function checkHeaders(spec: Spec, definition: JsonObject, responsePath: string[], received: Record<string, string>): ValidationError[] {
+  const headers: JsonObject = definition.headers !== null && typeof definition.headers === 'object' ? definition.headers : {};
+  const errors: ValidationError[] = [];
+
+  for (const [name, entry] of Object.entries(headers)) {
+    if (name.toLowerCase() === 'content-type') continue;
+
+    const fallback = `${spec.name}${toPointer([...responsePath, 'headers', name])}`;
+    const headerError = (message: string, at: string | undefined): ValidationError => ({
+      ...error(spec, 'header', responsePath, message, '', at ?? fallback),
+      instancePath: '',
+      header: name,
+    });
+
+    const resolved = derefChain(entry, spec.resolveRef);
+    if (resolved.kind !== 'ok') {
+      errors.push(headerError(unresolvedMessage(spec, 'header', resolved.ref, resolved.kind), spec.locate(entry)));
+      continue;
+    }
+
+    const header = (resolved.value ?? {}) as JsonObject;
+    if (header.content !== undefined && header.schema === undefined) continue;
+
+    const value = received[name.toLowerCase()];
+    if (value === undefined) {
+      if (header.required === true) errors.push(headerError('is required but missing', spec.locate(header)));
+      continue;
+    }
+
+    if (header.schema === undefined) continue;
+
+    const coerced = coerceHeaderValue(value, header.schema, header.explode === true, spec.resolveRef);
+    for (const { instancePath, message, schemaPointer } of checkValue(spec, header.schema, coerced, { strict: false })) {
+      // The header has no column of its own for a path inside its value, so an item's path leads the message.
+      errors.push(headerError(instancePath === '' ? message : `${toDisplayPath(instancePath)} ${message}`, schemaPointer ?? spec.locate(header.schema)));
+    }
+  }
+
+  return errors;
 }
 
 /** Validates a value against a schema, adding undocumented properties in strict mode. */

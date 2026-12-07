@@ -6,24 +6,35 @@ export function describeResponse(response: Pick<NormalizedResponse, 'method' | '
 }
 
 /**
- * Lists validation errors under a heading. Body errors are aligned by their path, each followed by
- * the schema that rejected it when that is known, and the spec locations come last:
+ * Lists validation errors under a heading. Header and body errors are aligned in one column, header
+ * errors first as validateResponse returns them, each followed by the schema that rejected the value
+ * when that is known. The spec locations come last:
  *
  *   expected GET /pets/1 → 200 to satisfy the API spec
  *
- *     $.name  is required but missing
- *             at api/openapi.yaml#/components/schemas/Pet
+ *     header x-next  is required but missing
+ *                    at api/openapi.yaml#/paths/~1pets~1{petId}/get/responses/200/headers/X-Next
+ *     $.name         is required but missing
+ *                    at api/openapi.yaml#/components/schemas/Pet
  *
- *     spec: api/openapi.yaml#/paths/~1pets~1{petId}/get/responses/200
+ *     spec: api/openapi.yaml#/paths/~1pets~1{petId}/get/responses/200/content/application~1json
+ *
+ * Header errors point to the response definition, which is shown only when nothing else failed.
  */
 export function formatErrorList(heading: string, errors: readonly ValidationError[]): string {
-  const width = Math.max(0, ...errors.filter((error) => error.kind === 'body').map((error) => error.instancePath.length));
+  const labelled = errors.filter((error) => error.kind === 'body' || error.kind === 'header');
+  const width = Math.max(0, ...labelled.map((error) => label(error).length));
   const lines = errors.flatMap((error) => {
-    if (error.kind !== 'body') return [`  ${error.message}`];
-    const line = `  ${error.instancePath.padEnd(width)}  ${error.message}`;
+    if (error.kind !== 'body' && error.kind !== 'header') return [`  ${error.message}`];
+    const line = `  ${label(error).padEnd(width)}  ${error.message}`;
     return error.schemaPointer === undefined ? [line] : [line, `  ${' '.repeat(width)}  at ${error.schemaPointer}`];
   });
-  const pointers = [...new Set(errors.map((error) => `  spec: ${error.specPointer}`))];
+  const others = errors.filter((error) => error.kind !== 'header');
+  const pointers = [...new Set((others.length > 0 ? others : errors).map((error) => `  spec: ${error.specPointer}`))];
 
   return [heading, '', ...lines, '', ...pointers].join('\n');
+}
+
+function label(error: ValidationError): string {
+  return error.kind === 'header' ? `header ${(error.header ?? '').toLowerCase()}` : error.instancePath;
 }

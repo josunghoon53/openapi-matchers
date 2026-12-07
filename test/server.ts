@@ -9,6 +9,10 @@ export async function startServer(): Promise<{ baseUrl: string; close: () => Pro
     if (path.startsWith('/json')) {
       response.writeHead(200, { 'content-type': 'application/json; charset=utf-8' });
       response.end(JSON.stringify({ id: 1 }));
+    } else if (path === '/multi') {
+      // Sent as two header lines: clients join them into one value with ", ".
+      response.writeHead(200, { 'content-type': 'application/json', 'x-ids': ['1', '2'] });
+      response.end('{}');
     } else if (path === '/empty') {
       response.writeHead(204);
       response.end();

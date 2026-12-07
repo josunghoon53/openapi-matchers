@@ -55,6 +55,23 @@ describe('openapi-matchers/jest', () => {
     expect(() => jestExpect(response({ body: { id: 1 } })).toSatisfyApiSpec()).toThrow('$.name  is required but missing');
   });
 
+  it('checks response headers, and takes checkHeaders in the setup and in a call', () => {
+    vi.stubGlobal('expect', jestExpect);
+    const spec = {
+      openapi: '3.0.3',
+      paths: { '/pets': { post: { responses: { '201': { description: 'created', headers: { Location: { required: true, schema: { type: 'string' } } } } } } } },
+    };
+    const created = { method: 'POST', url: '/pets', status: 201, headers: {}, body: undefined };
+
+    setupOpenApi({ spec });
+    expect(() => jestExpect(created).toSatisfyApiSpec()).toThrow('header location  is required but missing');
+    jestExpect(created).toSatisfyApiSpec({ checkHeaders: false });
+    jestExpect({ ...created, headers: { Location: '/pets/1' } }).toSatisfyApiSpec();
+
+    setupOpenApi({ spec, checkHeaders: false });
+    jestExpect(created).toSatisfyApiSpec();
+  });
+
   it('says so when there is no Jest expect', () => {
     vi.stubGlobal('expect', undefined);
 

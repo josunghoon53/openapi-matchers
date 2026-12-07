@@ -212,3 +212,185 @@ describe('validateResponse', () => {
     ]);
   });
 });
+
+describe('validateResponse: response headers', () => {
+  const pet = { type: 'object', required: ['id'], properties: { id: { type: 'integer' } } };
+  const headerSpec = loadSpec({
+    openapi: '3.0.3',
+    paths: {
+      '/pets': {
+        get: {
+          responses: {
+            '200': {
+              description: 'ok',
+              headers: {
+                'X-Next': { required: true, schema: { type: 'string' } },
+                'X-Optional': { schema: { type: 'string' } },
+                'X-Rate': { schema: { type: 'integer', minimum: 0 } },
+                'X-Price': { schema: { type: 'number' } },
+                'X-Flag': { schema: { type: 'boolean' } },
+                'X-Ids': { schema: { type: 'array', items: { type: 'integer' }, minItems: 2 } },
+                'X-Point': { explode: true, schema: { type: 'object', required: ['x'], properties: { x: { type: 'integer' }, y: { type: 'integer' } } } },
+                'X-Pair': { schema: { type: 'object', properties: { a: { type: 'integer' } } } },
+                'X-Nullable': { schema: { type: 'integer', nullable: true } },
+                'Retry-After': { $ref: '#/components/headers/RetryAfter' },
+                'Content-Type': { required: true, schema: { type: 'integer' } },
+                'X-Content': { required: true, content: { 'application/json': { schema: { type: 'integer' } } } },
+              },
+              content: { 'application/json': { schema: { $ref: '#/components/schemas/Pet' } } },
+            },
+          },
+        },
+        post: {
+          responses: {
+            '201': { description: 'created', headers: { Location: { required: true, schema: { type: 'string', format: 'uri-reference' } } } },
+            '204': { description: 'no content', headers: { 'X-Count': { required: true, schema: { type: 'integer' } } } },
+          },
+        },
+      },
+      '/broken': {
+        get: {
+          responses: {
+            '200': {
+              description: 'ok',
+              headers: { 'X-Missing': { $ref: '#/components/headers/Missing' }, 'X-Loop': { $ref: '#/components/headers/Loop' } },
+            },
+          },
+        },
+      },
+      '/shared': { get: { responses: { '429': { $ref: '#/components/responses/TooMany' } } } },
+    },
+    components: {
+      schemas: { Pet: pet },
+      headers: {
+        RetryAfter: { required: false, schema: { type: 'integer' } },
+        Loop: { $ref: '#/components/headers/Loop' },
+      },
+      responses: { TooMany: { description: 'slow down', headers: { 'Retry-After': { required: true, schema: { type: 'integer' } } } } },
+    },
+  });
+  const ok = (headers: Record<string, string>, body: unknown = { id: 1 }) =>
+    response({ url: '/pets', headers: { 'content-type': 'application/json', 'x-next': '/pets?page=2', ...headers }, body });
+  const at = (path: string) => `spec#/paths/~1pets/get/responses/200${path}`;
+
+  it('reports a required header that is missing, pointing at its definition', () => {
+    const result = validateResponse(headerSpec, response({ url: '/pets', body: { id: 1 } }));
+
+    expect(result.errors).toEqual([
+      { kind: 'header', header: 'X-Next', instancePath: '', message: 'is required but missing', specPointer: at(''), schemaPointer: at('/headers/X-Next') },
+    ]);
+  });
+
+  it('passes when an optional header is missing', () => {
+    expect(validateResponse(headerSpec, ok({}))).toMatchObject({ ok: true, errors: [] });
+  });
+
+  it('checks an integer header and reports a value that is not a number like a body error', () => {
+    expect(validateResponse(headerSpec, ok({ 'x-rate': ' 42 ' })).ok).toBe(true);
+    expect(validateResponse(headerSpec, ok({ 'x-price': '1.5' })).ok).toBe(true);
+    expect(validateResponse(headerSpec, ok({ 'x-rate': 'soon' })).errors).toEqual([
+      { kind: 'header', header: 'X-Rate', instancePath: '', message: 'must be integer, received "soon" (string)', specPointer: at(''), schemaPointer: at('/headers/X-Rate/schema') },
+    ]);
+    expect(validateResponse(headerSpec, ok({ 'x-rate': '1.5' })).errors[0]?.message).toBe('must be integer, received 1.5 (number)');
+    expect(validateResponse(headerSpec, ok({ 'x-rate': '-1' })).errors[0]?.message).toBe('must be >= 0, received -1 (number)');
+  });
+
+  it('turns only true and false into a boolean', () => {
+    expect(validateResponse(headerSpec, ok({ 'x-flag': 'true' })).ok).toBe(true);
+    expect(validateResponse(headerSpec, ok({ 'x-flag': 'false' })).ok).toBe(true);
+    expect(validateResponse(headerSpec, ok({ 'x-flag': 'yes' })).errors[0]?.message).toBe('must be boolean, received "yes" (string)');
+  });
+
+  it('splits an array header on commas and converts each item', () => {
+    expect(validateResponse(headerSpec, ok({ 'x-ids': '1, 2,3' })).ok).toBe(true);
+    expect(validateResponse(headerSpec, ok({ 'x-ids': '1' })).errors[0]).toMatchObject({ header: 'X-Ids', instancePath: '', message: 'must NOT have fewer than 2 items, received [1] (array)' });
+    expect(validateResponse(headerSpec, ok({ 'x-ids': '1, x' })).errors[0]).toMatchObject({ header: 'X-Ids', instancePath: '', message: '$[1] must be integer, received "x" (string)' });
+  });
+
+  it('reads an object header as k=v pairs with explode and as k,v pairs without', () => {
+    expect(validateResponse(headerSpec, ok({ 'x-point': 'x=1, y=2' })).ok).toBe(true);
+    expect(validateResponse(headerSpec, ok({ 'x-point': 'y=2' })).errors[0]).toMatchObject({ header: 'X-Point', message: '$.x is required but missing' });
+    expect(validateResponse(headerSpec, ok({ 'x-point': 'x=a' })).errors[0]).toMatchObject({ header: 'X-Point', message: '$.x must be integer, received "a" (string)' });
+    expect(validateResponse(headerSpec, ok({ 'x-point': 'x' })).errors[0]).toMatchObject({ header: 'X-Point', message: 'must be object, received "x" (string)' });
+    expect(validateResponse(headerSpec, ok({ 'x-pair': 'a,1' })).ok).toBe(true);
+    expect(validateResponse(headerSpec, ok({ 'x-pair': 'a,1,b' })).errors[0]).toMatchObject({ header: 'X-Pair', message: 'must be object, received "a,1,b" (string)' });
+  });
+
+  it('finds a header whatever the case of its name', () => {
+    expect(validateResponse(headerSpec, { method: 'GET', url: '/pets', status: 200, headers: { 'Content-Type': 'application/json', 'X-NEXT': 'x', 'x-RATE': 'no' }, body: { id: 1 } }).errors).toMatchObject([
+      { kind: 'header', header: 'X-Rate', message: 'must be integer, received "no" (string)' },
+    ]);
+  });
+
+  it('ignores a Content-Type header definition and a header defined with content', () => {
+    // Content-Type is documented as a required integer and X-Content as required: neither is checked.
+    expect(validateResponse(headerSpec, ok({})).ok).toBe(true);
+  });
+
+  it('accepts any header the spec does not document, also in strict mode', () => {
+    expect(validateResponse(headerSpec, ok({ date: 'Mon', 'x-whatever': '1' }), { strict: true }).ok).toBe(true);
+  });
+
+  it('follows a header $ref to components.headers and points at the schema there', () => {
+    expect(validateResponse(headerSpec, ok({ 'retry-after': '120' })).ok).toBe(true);
+    expect(validateResponse(headerSpec, ok({ 'retry-after': 'soon' })).errors).toEqual([
+      { kind: 'header', header: 'Retry-After', instancePath: '', message: 'must be integer, received "soon" (string)', specPointer: at(''), schemaPointer: 'spec#/components/headers/RetryAfter/schema' },
+    ]);
+  });
+
+  it('reports a header $ref that cannot be resolved or is circular', () => {
+    expect(validateResponse(headerSpec, response({ url: '/broken', headers: {}, body: undefined })).errors).toEqual([
+      { kind: 'header', header: 'X-Missing', instancePath: '', message: 'the header $ref spec#/components/headers/Missing cannot be resolved', specPointer: 'spec#/paths/~1broken/get/responses/200', schemaPointer: 'spec#/paths/~1broken/get/responses/200/headers/X-Missing' },
+      { kind: 'header', header: 'X-Loop', instancePath: '', message: 'the header $ref spec#/components/headers/Loop is circular', specPointer: 'spec#/paths/~1broken/get/responses/200', schemaPointer: 'spec#/paths/~1broken/get/responses/200/headers/X-Loop' },
+    ]);
+  });
+
+  it('accepts a missing or numeric value for a nullable 3.0 header', () => {
+    expect(validateResponse(headerSpec, ok({ 'x-nullable': '7' })).ok).toBe(true);
+    expect(validateResponse(headerSpec, ok({ 'x-nullable': 'x' })).errors[0]?.message).toBe('must be integer or null, received "x" (string)');
+  });
+
+  it('checks the headers of a response without a body', () => {
+    const created = response({ method: 'POST', url: '/pets', status: 201, headers: {}, body: undefined });
+
+    expect(validateResponse(headerSpec, { ...created, headers: { location: '/pets/1' } }).ok).toBe(true);
+    expect(validateResponse(headerSpec, created).errors).toEqual([
+      { kind: 'header', header: 'Location', instancePath: '', message: 'is required but missing', specPointer: 'spec#/paths/~1pets/post/responses/201', schemaPointer: 'spec#/paths/~1pets/post/responses/201/headers/Location' },
+    ]);
+    expect(validateResponse(headerSpec, { ...created, status: 204, headers: { 'x-count': 'many' } }).errors).toMatchObject([
+      { kind: 'header', header: 'X-Count', message: 'must be integer, received "many" (string)' },
+    ]);
+  });
+
+  it('checks the headers of a shared $ref response and points at the header there', () => {
+    expect(validateResponse(headerSpec, response({ url: '/shared', status: 429, headers: {}, body: undefined })).errors).toEqual([
+      { kind: 'header', header: 'Retry-After', instancePath: '', message: 'is required but missing', specPointer: 'spec#/paths/~1shared/get/responses/429', schemaPointer: 'spec#/components/responses/TooMany/headers/Retry-After' },
+    ]);
+  });
+
+  it('reports header errors before body errors, and keeps checking the body', () => {
+    const result = validateResponse(headerSpec, response({ url: '/pets', headers: { 'content-type': 'application/json', 'x-rate': 'soon' }, body: { id: '7' } }));
+
+    expect(result.errors.map((e) => [e.kind, e.header ?? e.instancePath, e.message])).toEqual([
+      ['header', 'X-Next', 'is required but missing'],
+      ['header', 'X-Rate', 'must be integer, received "soon" (string)'],
+      ['body', '$.id', 'must be integer, received "7" (string)'],
+    ]);
+  });
+
+  it('keeps header errors next to the other failures that end the check early', () => {
+    const noBody = validateResponse(headerSpec, response({ url: '/pets', headers: { 'content-type': 'application/json' }, body: undefined }));
+    expect(noBody.errors.map((e) => e.kind)).toEqual(['header', 'body']);
+
+    const wrongType = validateResponse(headerSpec, response({ url: '/pets', headers: { 'content-type': 'text/html' }, body: '<p>' }));
+    expect(wrongType.errors.map((e) => e.kind)).toEqual(['header', 'content-type']);
+
+    const created = validateResponse(headerSpec, response({ method: 'POST', url: '/pets', status: 201, headers: {}, body: { x: 1 } }), { strict: true });
+    expect(created.errors.map((e) => e.kind)).toEqual(['header', 'body']);
+  });
+
+  it('skips the header check with checkHeaders: false', () => {
+    expect(validateResponse(headerSpec, response({ url: '/pets', headers: { 'content-type': 'application/json', 'x-rate': 'soon' }, body: { id: 1 } }), { checkHeaders: false }).ok).toBe(true);
+    expect(validateResponse(headerSpec, response({ method: 'POST', url: '/pets', status: 201, headers: {}, body: undefined }), { checkHeaders: false }).ok).toBe(true);
+  });
+});

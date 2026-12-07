@@ -43,18 +43,21 @@ export interface NormalizedResponse {
   body: unknown;
 }
 
-export type ValidationErrorKind = 'path' | 'method' | 'status' | 'content-type' | 'body';
+export type ValidationErrorKind = 'path' | 'method' | 'status' | 'content-type' | 'header' | 'body';
 
 export interface ValidationError {
   kind: ValidationErrorKind;
-  /** Where in the body the problem is, for example "$.owner.name". "$" is the whole body. */
+  /** Where in the body the problem is, for example "$.owner.name". "$" is the whole body. "" for a header error. */
   instancePath: string;
+  /** For a header error, the header's name as the spec writes it, for example "X-Rate-Limit". */
+  header?: string;
   message: string;
   /** Where in the spec the response is documented, for example "openapi.yaml#/paths/~1pets/get/responses/200". */
   specPointer: string;
   /**
    * For a body error, the schema that rejected the value, when it is one the spec reaches through a
-   * `$ref`: for example "openapi.yaml#/components/schemas/Pet/properties/id".
+   * `$ref`: for example "openapi.yaml#/components/schemas/Pet/properties/id". For a header error, the
+   * schema that rejected the value, or the header's definition when the header is missing.
    */
   schemaPointer?: string;
 }
@@ -76,4 +79,6 @@ export interface ValidationResult {
 export interface ValidateOptions {
   /** Treat response properties that the schema does not document as errors. */
   strict?: boolean;
+  /** Check the response headers the spec documents. Default true. Not used by validateSchema. */
+  checkHeaders?: boolean;
 }

@@ -121,6 +121,62 @@ describe('toSatisfyApiSpec (Vitest)', () => {
   });
 });
 
+const withHeaders = {
+  openapi: '3.0.3',
+  paths: {
+    '/pets': {
+      post: {
+        responses: {
+          '201': {
+            description: 'created',
+            headers: { Location: { required: true, schema: { type: 'string' } }, 'Retry-After': { schema: { type: 'integer' } } },
+            content: { 'application/json': { schema: { type: 'object', properties: { id: { type: 'integer' } } } } },
+          },
+        },
+      },
+    },
+  },
+};
+const created = (headers: Record<string, string>, body: unknown = { id: 1 }): NormalizedResponse => ({
+  method: 'POST',
+  url: '/pets',
+  status: 201,
+  headers: { 'content-type': 'application/json', ...headers },
+  body,
+});
+
+describe('response headers (Vitest)', () => {
+  it('fails on a header that breaks the spec, listing header errors before body errors', () => {
+    setupOpenApi({ spec: withHeaders });
+
+    expect(created({ location: '/pets/1', 'retry-after': '5' })).toSatisfyApiSpec();
+    expect(() => expect(created({ 'retry-after': 'soon' }, { id: '7' })).toSatisfyApiSpec()).toThrow(
+      [
+        'expected POST /pets → 201 to satisfy the API spec',
+        '',
+        '  header location     is required but missing',
+        '                      at spec#/paths/~1pets/post/responses/201/headers/Location',
+        '  header retry-after  must be integer, received "soon" (string)',
+        '                      at spec#/paths/~1pets/post/responses/201/headers/Retry-After/schema',
+        '  $.id                must be integer, received "7" (string)',
+        '                      at spec#/paths/~1pets/post/responses/201/content/application~1json/schema/properties/id',
+        '',
+        '  spec: spec#/paths/~1pets/post/responses/201/content/application~1json',
+      ].join('\n'),
+    );
+  });
+
+  it('turns the header check off in setupOpenApi, or for one check', () => {
+    setupOpenApi({ spec: withHeaders });
+    expect(() => expect(created({})).toSatisfyApiSpec()).toThrow('header location  is required but missing');
+    expect(created({})).toSatisfyApiSpec({ checkHeaders: false });
+
+    setupOpenApi({ spec: withHeaders, checkHeaders: false });
+    expect(created({ 'retry-after': 'soon' })).toSatisfyApiSpec();
+    expect(() => expect(created({})).toSatisfyApiSpec({ checkHeaders: true })).toThrow('header location  is required but missing');
+  });
+});
+
 describe('toSatisfySchemaInApiSpec (Vitest)', () => {
   it('checks a value against a schema in components.schemas', () => {
     setupOpenApi({ spec: petstore });

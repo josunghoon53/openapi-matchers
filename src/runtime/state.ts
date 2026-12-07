@@ -11,6 +11,8 @@ export interface OpenApiOptions {
   spec: string | object;
   /** Treat response properties that the schema does not document as errors. Default false. */
   strict?: boolean;
+  /** Check the response headers the spec documents. Default true. */
+  checkHeaders?: boolean;
   /** Report documented responses that no test checked. Needs the global setup of the runner. */
   coverage?: boolean | { failOnUncovered?: boolean; output?: string };
   /** Paths to skip in validation and coverage: path templates, request paths or patterns. */
@@ -20,6 +22,7 @@ export interface OpenApiOptions {
 export interface MatcherState {
   spec: Spec;
   strict: boolean;
+  checkHeaders: boolean;
   ignorePaths: IgnorePath[];
   recorder?: CoverageRecorder;
 }
@@ -39,6 +42,7 @@ export function configure(options: OpenApiOptions, globalSetupHint: string): voi
   state = {
     spec,
     strict: options.strict ?? false,
+    checkHeaders: options.checkHeaders ?? true,
     ignorePaths,
     ...(options.coverage ? { recorder: createRecorder(spec, options.coverage, ignorePaths, globalSetupHint) } : {}),
   };
