@@ -5,7 +5,7 @@ import { checkResponse } from './check-response.js';
 import { formatMockViolations, type MockViolation } from './failure-message.js';
 import { getState } from './state.js';
 
-/** The part of an MSW setupServer() or setupWorker() result that is used: its life-cycle events. */
+/** The part of an MSW setupServer() result that is used: its life-cycle events. */
 export interface MswEventSource {
   events: {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -57,7 +57,7 @@ export function watchMswResponses(server: MswEventSource, options: ValidateMswOp
   const startedIn = new WeakMap<Request, string | undefined>();
   const pending = new Set<Promise<void>>();
   const collected: Collected[] = [];
-  const crashes: OpenApiMockError[] = [];
+  const crashes: Array<{ error: OpenApiMockError; startedIn: string | undefined }> = [];
 
   const onStart = ({ request }: RequestEvent) => {
     startedIn.set(request, hooks.currentTest());
@@ -71,11 +71,12 @@ export function watchMswResponses(server: MswEventSource, options: ValidateMswOp
     startedIn.delete(request);
     const task = check(request, response, test).catch((error: unknown) => {
       const reason = error instanceof Error ? error.message : String(error);
-      crashes.push(
-        new OpenApiMockError(`Could not check the MSW mock response of ${request.method.toUpperCase()} ${request.url}: ${reason}`, {
+      crashes.push({
+        error: new OpenApiMockError(`Could not check the MSW mock response of ${request.method.toUpperCase()} ${request.url}: ${reason}`, {
           cause: error,
         }),
-      );
+        startedIn: test,
+      });
     });
     pending.add(task);
     void task.finally(() => pending.delete(task));
@@ -93,7 +94,7 @@ export function watchMswResponses(server: MswEventSource, options: ValidateMswOp
           body: undefined,
         }
       : // A mocked Response has an empty url, so the request gives it.
-        { ...(await withTimeout(fromFetch(response.clone(), { method: request.method }))), url: request.url };
+        { ...(await readWithTimeout(response.clone(), request.method)), url: request.url };
 
     const outcome = checkResponse(state, normalized);
     if (outcome.kind !== 'checked') return;
@@ -112,25 +113,28 @@ export function watchMswResponses(server: MswEventSource, options: ValidateMswOp
     const found = collected.splice(0);
     const failed = crashes.splice(0);
     if (found.length === 0 && failed.length === 0) return;
-    if (found.length === 0 && failed.length === 1) throw failed[0];
-
     const current = hooks.currentTest();
+    const named = (test: string | undefined) => test !== undefined && (final || test !== current);
+    if (found.length === 0 && failed.length === 1 && !named(failed[0]!.startedIn)) throw failed[0]!.error;
+
     const violations =
       found.length === 0
         ? []
         : [
             formatMockViolations(
               found.map(({ startedIn: test, ...violation }) =>
-                test !== undefined && (final || test !== current) ? { ...violation, requestedIn: test } : violation,
+                named(test) ? { ...violation, requestedIn: test } : violation,
               ),
             ),
           ];
-    throw new OpenApiMockError([...violations, ...failed.map((crash) => crash.message)].join('\n\n'));
+    const crashMessages = failed.map(({ error, startedIn: test }) => (named(test) ? `${error.message}\n  requested in: ${test}` : error.message));
+    throw new OpenApiMockError([...violations, ...crashMessages].join('\n\n'), { cause: failed[0]?.error });
   }
 
   server.events.on('request:start', onStart);
   server.events.on('response:mocked', onMocked);
-  hooks.afterEach(report);
+  // Vitest passes (context, suite) to an afterEach callback, so report() must not take them.
+  hooks.afterEach(() => report());
   hooks.afterAll(async () => {
     server.events.removeListener('request:start', onStart);
     server.events.removeListener('response:mocked', onMocked);
@@ -142,11 +146,18 @@ function isEventStream(contentType: string | null): boolean {
   return (contentType ?? '').split(';')[0]!.trim().toLowerCase() === 'text/event-stream';
 }
 
+const realSetTimeout = globalThis.setTimeout;
+const realClearTimeout = globalThis.clearTimeout;
+
 /** Rejects when a body that never ends is read, so that the test is told instead of hanging. */
-function withTimeout<T>(task: Promise<T>): Promise<T> {
+function readWithTimeout(clone: Response, method: string): Promise<NormalizedResponse> {
   let timer: NodeJS.Timeout | undefined;
   const timeout = new Promise<never>((_, reject) => {
-    timer = setTimeout(() => reject(new Error(`body did not finish within ${BODY_TIMEOUT_MS} ms`)), BODY_TIMEOUT_MS);
+    timer = realSetTimeout(() => {
+      // Stops reading the clone; the response the app gets is not affected.
+      void clone.body?.cancel().catch(() => undefined);
+      reject(new Error(`body did not finish within ${BODY_TIMEOUT_MS} ms`));
+    }, BODY_TIMEOUT_MS);
   });
-  return Promise.race([task, timeout]).finally(() => clearTimeout(timer));
+  return Promise.race([fromFetch(clone, { method }), timeout]).finally(() => realClearTimeout(timer));
 }

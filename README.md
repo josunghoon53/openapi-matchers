@@ -419,6 +419,7 @@ MSW mock response does not satisfy the API spec
 - With `test.concurrent`, a response cannot be told apart from the other tests' responses.
 - A failure is thrown as an `OpenApiMockError`, exported from `openapi-matchers/vitest` and
   `openapi-matchers/jest`.
+- `server.events.removeAllListeners()` also removes the listeners of `validateMswResponses()`: remove only your own listeners with `removeListener`.
 - Call `validateMswResponses()` once, in the setup file. Calling it again (for example in a test file
   too) reports each mismatch twice.
 - The `server` is any `setupServer()` of MSW 2 or 3. MSW 3 is ESM only, and recent MSW 2 releases

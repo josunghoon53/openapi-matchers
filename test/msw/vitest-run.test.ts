@@ -43,6 +43,7 @@ it('fails the tests that got a mock the spec does not allow, in a real Vitest ru
     const drift = tests.get('mock that drifts from the spec');
     expect(drift?.status).toBe('failed');
     expect(drift?.failureMessages.join('\n')).toContain('MSW mock response does not satisfy the API spec');
+    expect(drift?.failureMessages.join('\n')).not.toContain('requested in');
     const late = tests.get('test that runs while the late response arrives');
     expect(late?.status).toBe('failed');
     expect(late?.failureMessages.join('\n')).toContain('requested in: request the test does not wait for');

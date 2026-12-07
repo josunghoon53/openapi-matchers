@@ -320,6 +320,47 @@ describe('watchMswResponses', () => {
     await expect(runner.afterEach()).rejects.toThrow('body did not finish within 2000 ms');
   }, 5000);
 
+  it('gives up on a body that never finishes even with fake timers', async () => {
+    const runner = start([
+      http.get(
+        'https://api.example.com/pets/:id',
+        () =>
+          new HttpResponse(new ReadableStream({ start: (controller) => controller.enqueue(new TextEncoder().encode('{"id":1}\n')) }), {
+            headers: { 'Content-Type': 'application/x-ndjson', ...requestId },
+          }),
+      ),
+    ]);
+
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      await fetch('https://api.example.com/pets/1');
+      await expect(runner.afterEach()).rejects.toThrow('body did not finish within 2000 ms');
+    } finally {
+      vi.useRealTimers();
+    }
+  }, 5000);
+
+  it('names the test a check error comes from', async () => {
+    const runner = start([
+      http.get('https://api.example.com/pets/:id', () => {
+        const body = new ReadableStream({
+          start(controller) {
+            controller.enqueue(new TextEncoder().encode('{"id":'));
+            setTimeout(() => controller.error(new Error('boom')), 10);
+          },
+        });
+        return new HttpResponse(body, { headers: { 'Content-Type': 'application/json', ...requestId } });
+      }),
+    ]);
+
+    await fetch('https://api.example.com/pets/1').catch(() => undefined);
+    runner.startTest('next test');
+
+    const error = await runner.afterEach().catch((caught: unknown) => caught);
+    expect((error as Error).message).toMatch(/Could not check the MSW mock response of GET https:\/\/api\.example\.com\/pets\/1: .*\n  requested in: first test$/s);
+    expect((error as Error).cause).toBeDefined();
+  });
+
   it('leaves the body readable for a listener that is registered after it', async () => {
     const seen: string[] = [];
     const runner = start([pet({ id: 1, name: 'Rex' })]);
