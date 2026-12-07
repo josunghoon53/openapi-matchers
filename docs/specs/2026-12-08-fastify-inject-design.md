@@ -83,7 +83,7 @@ supertest(`status` 숫자 + `req.path`)와 axios(`config` + `data`)는 `statusCo
 통합 테스트 (fastify를 devDependency로 추가):
 
 - 실제 Fastify 앱의 `inject()` 응답이 스펙을 통과한다
-- 스펙에 없는 상태 코드와 스펙과 다른 본문은 실패하고, 실패 메시지에 메서드와 경로가 나온다
+- 스펙에 없는 상태 코드와 스펙과 다른 본문은 실패하고, 실패 메시지에 메서드와 경로 템플릿이 나온다
 - 체인 방식 `app.inject().get('/x')` 응답도 인식한다
 
 ## examples/fastify
@@ -93,12 +93,12 @@ Nest 예제와 같은 구조로 만든다.
 - `src/app.ts`: `@fastify/swagger`를 등록한 앱을 만드는 함수
 - `test/openapi.setup.ts`: 앱을 띄워 `setupOpenApi({ spec: app.swagger() })`로 넘기고 닫는다
 - `test/pets.test.ts`: inject 응답을 검사한다
-- vitest와 jest로 모두 돌리고, `npm run test:examples`에 넣는다
+- Nest 예제처럼 Vitest로 돌리고, `npm run test:examples`에 넣는다. 스펙을 만들려면 앱을 비동기로 띄워야 해서, Jest의 동기 설정 파일과는 맞지 않는다. Jest 사용자는 같은 코드를 `beforeAll`에서 부르면 된다고 README에 적는다.
 
-예제는 Fastify가 스스로 잡지 못하는 경우를 보여 준다. Fastify는 응답 스키마로 직렬화하면서 문서에 없는 필드를 걸러 주기 때문에, 그것만 보여 주면 이 도구가 왜 필요한지 드러나지 않는다.
+예제는 Fastify가 스스로 잡지 못하는 경우를 보여 준다. fastify 5.12.8로 확인한 결과, Fastify는 응답 스키마로 직렬화하면서 문서에 없는 필드를 걸러 내고, `required` 필드가 빠지면 500을 낸다. 그래서 본문 모양만 보여 주면 이 도구가 왜 필요한지 드러나지 않는다. 대신 Fastify가 그대로 내보내는 다음 두 경우를 보여 준다.
 
-- 핸들러가 스펙에 없는 상태 코드(409)를 돌려주는 경우
-- 응답 스키마를 빠뜨린 라우트가 문서와 다른 본문을 돌려주는 경우
+- 핸들러가 스펙에 없는 상태 코드(409)를 돌려주는 경우: Fastify는 그대로 보낸다.
+- 잘못된 요청 본문에 Fastify가 자동으로 내는 400: `@fastify/swagger`는 이 응답을 문서에 넣지 않으므로, 문서화하라고 알려 준다.
 
 ## 문서
 
