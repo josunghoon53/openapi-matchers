@@ -7,8 +7,9 @@ Key facts:
 - Install: `npm install --save-dev openapi-matchers`. Needs Node.js 22.12+, and Vitest 5+ or Jest 29+.
 - Setup is one call in a setup file: `setupOpenApi({ spec: './openapi.yaml' })`, imported from `openapi-matchers/vitest` or `openapi-matchers/jest`. `spec` is a path relative to the working directory, or the spec as an object (for example the document `@nestjs/swagger` builds).
 - Accepted responses: supertest, axios, `fromFetch(await fetch(url))`, `fromPlaywright(apiResponse, { method })`, or any `{ method, url, status, headers, body }` object.
-- A failure lists each problem by body path (`$.owner.name`), followed by `at <file>#<pointer>`, the schema that rejected the value. The last line, `spec: <file>#<pointer>`, is where the response is documented. Decide whether the code or the spec is wrong before changing either.
-- Options: `strict` (fail on undocumented properties), `coverage` (report untested responses, needs a global setup), `ignorePaths`.
+- A failure lists each problem by body path (`$.owner.name`) or header (`header location`), followed by `at <file>#<pointer>`, the schema that rejected the value. The last line, `spec: <file>#<pointer>`, is where the response is documented. Decide whether the code or the spec is wrong before changing either.
+- Documented response headers are checked: `required` ones must be present, and values must match their schemas. Undocumented headers never fail.
+- Options: `strict` (fail on undocumented properties), `checkHeaders` (default true), `coverage` (report untested responses, needs a global setup), `ignorePaths`.
 - OpenAPI 2 (Swagger) is not supported. Remote `$ref` URLs are not fetched.
 
 ## Docs

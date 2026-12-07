@@ -6,7 +6,8 @@ description: Use when adding tests that check API responses against an OpenAPI s
 # openapi-matchers
 
 `expect(response).toSatisfyApiSpec()` checks a response against the OpenAPI 3.0 or 3.1 spec: the
-path and method must be documented, the status code too, and the body must match its schema.
+path and method must be documented, the status code too, the documented headers and the body must
+match their schemas.
 
 ## Set up
 
@@ -50,7 +51,9 @@ expected GET /pets/7 → 200 to satisfy the API spec
   spec: api/openapi.yaml#/paths/~1pets~1{petId}/get/responses/200/content/application~1json
 ```
 
-- `$.id` is the place in the response body.
+- `$.id` is the place in the response body. `header location` names a response header instead:
+  `is required but missing` means a `required: true` header was not sent, and its `at` is the header's
+  definition.
 - `at` is the schema that rejected the value. Open that file at that pointer (`~1` is `/`).
 - `spec:` is where the response is documented. The file path is relative to the directory the test
   runner was started in (usually the project root) and is the file `setupOpenApi` loaded; other
@@ -63,8 +66,8 @@ Then decide which side is wrong, and say which in your answer:
   returned as an id, a missing `await`).
 - **The spec is wrong** only when the user confirms the behaviour is intended, or the spec is
   generated from the code and out of date. Then regenerate or edit the spec, not the test.
-- Never make a test pass by loosening the check: no `.not`, no `ignorePaths`, no `strict: false`
-  added only to hide a mismatch.
+- Never make a test pass by loosening the check: no `.not`, no `ignorePaths`, no `strict: false`,
+  no `checkHeaders: false` added only to hide a mismatch.
 
 Other first lines:
 

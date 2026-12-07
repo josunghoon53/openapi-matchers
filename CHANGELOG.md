@@ -4,6 +4,30 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+
+- Response headers are checked ([jest-openapi #205](https://github.com/openapi-library/OpenAPIValidators/issues/205)).
+  A header the response documents with `required: true` must be present, and a documented header's
+  value must match its schema. The value is read as the schema's type first (`style: simple`:
+  numbers, `true`/`false`, comma-separated arrays, `k=v` or `k,v` objects). Header names are compared
+  without regard to case, `$ref`s to `components.headers` and other files are followed, and headers
+  the spec does not document never fail, also with `strict`. A `Content-Type` entry and headers
+  described with `content` are not checked.
+- A failure message lists header errors (`header x-rate-limit  must be integer, …`) before body
+  errors, each with the schema or header definition that rejected it.
+- The `checkHeaders` option, in `setupOpenApi()`, `toSatisfyApiSpec()` and `validateResponse()`.
+- `ValidationErrorKind` has `'header'`, and `ValidationError` has `header`, the header's name as the
+  spec writes it.
+
+### Changed
+
+- Because headers are checked by default, a test whose response lacks a required header, or sends
+  one whose value does not match its schema, now fails. To keep the previous behavior, set
+  `setupOpenApi({ spec, checkHeaders: false })`, or `toSatisfyApiSpec({ checkHeaders: false })` for
+  one check.
+
 ## [0.2.1] - 2026-12-07
 
 ### Changed

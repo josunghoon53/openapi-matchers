@@ -11,8 +11,8 @@ expect(response).toSatisfyApiSpec();
 expect(user).toSatisfySchemaInApiSpec('User');
 ```
 
-A test fails when the response is not documented in the spec or its body does not match the
-documented schema:
+A test fails when the response is not documented in the spec, or its body or a documented header does
+not match the documented schema:
 
 <img src="docs/images/failure-message.png" width="760" alt="A failing Vitest test: GET /pets/2 does not satisfy the API spec. $.name is required but missing, at openapi.yaml#/components/schemas/Pet. $.id must be integer, received &quot;two&quot; (string), at openapi.yaml#/components/schemas/Pet/properties/id. $.tag must be string, received 7 (number), at openapi.yaml#/components/schemas/Pet/properties/tag.">
 
@@ -26,8 +26,9 @@ with Jest, usually only [the import changes](#coming-from-jest-openapi). On top 
 - **Vitest** as well as Jest.
 - **OpenAPI 3.1**, and `$ref`s to other files.
 - **Failure messages that point at the field**, and at the closest branch of a `oneOf`.
+- **[Response headers](#response-headers)** are checked against the spec too.
 - **[Coverage](#coverage)**: the documented responses that no test checked.
-- **[13 open jest-openapi issues fixed](#jest-openapi-issues-this-fixes)**, each with a regression test.
+- **[14 open jest-openapi issues fixed](#jest-openapi-issues-this-fixes)**, each with a regression test.
 
 ## Install
 
@@ -109,6 +110,9 @@ Failure messages are worded differently from jest-openapi. Other differences:
   are rejected. The rest of the document is not validated against the OpenAPI schema, and a JSON file
   with duplicate keys is accepted (the last value wins).
 - Responses from `request` and `request-promise` are not supported.
+- [Response headers](#response-headers) the spec documents are checked: a missing `required` header
+  or a value that does not match its schema fails, where jest-openapi passes. Turn this off with
+  `setupOpenApi({ spec, checkHeaders: false })` to keep the jest-openapi behavior.
 
 The jest-openapi test suite runs against this package in `test/compat`, checking that each case passes
 or fails the same way. Two of its cases fail for another reason than in jest-openapi because of the
@@ -141,6 +145,62 @@ keys (it fails because it has no `paths`).
 - any object with `{ method, url, status, headers, body }`. Header names may be in any case. A `body`
   of `''` or an empty Buffer counts as no body, as it does for supertest and axios, so it fails
   against a response that documents a body.
+
+## Response headers
+
+The headers a response documents under `headers` are checked along with the body:
+
+```yaml
+responses:
+  '201':
+    description: Created
+    headers:
+      Location:
+        required: true
+        schema: { type: string }
+      X-Rate-Limit-Remaining:
+        schema: { type: integer }
+```
+
+- A header marked `required: true` must be in the response. Other documented headers may be left out.
+- Header names are compared without regard to case.
+- A header's value is text, so it is first read as the type of its schema, the way OpenAPI's
+  `style: simple` describes, and then checked against the schema like a body:
+
+  | Schema type | `"…"` is read as |
+  |---|---|
+  | `integer`, `number` | a number, when it is one (`" 42 "` → `42`) |
+  | `boolean` | `true` or `false` for `"true"` and `"false"` |
+  | `array` | the items between commas, each read as the `items` type (`"1, 2"` → `[1, 2]`) |
+  | `object` | `"x=1,y=2"` with `explode: true`, `"x,1,y,2"` without |
+  | anything else | the text as it is |
+
+  A value that cannot be read as the type stays text, so the check fails with
+  `must be integer, received "soon" (string)`.
+- A header sent more than once (`X-Ids: 1` and `X-Ids: 2`) arrives as `"1, 2"` from supertest, axios,
+  fetch and Playwright, so it is read as an array header.
+- Headers the spec does not document, such as `date` or `etag`, never fail, also with `strict`.
+- A `Content-Type` entry under `headers` is ignored, as OpenAPI says; the content type is checked
+  against `content`.
+- `$ref`s to `components.headers` and to other files are followed.
+- Header errors are listed before body errors, and a body error does not hide them. Responses without
+  a body (`201`, `204`) have their headers checked too.
+
+```
+expected POST /pets → 201 to satisfy the API spec
+
+  header location                is required but missing
+                                 at openapi.yaml#/paths/~1pets/post/responses/201/headers/Location
+  header x-rate-limit-remaining  must be integer, received "soon" (string)
+                                 at openapi.yaml#/paths/~1pets/post/responses/201/headers/X-Rate-Limit-Remaining/schema
+
+  spec: openapi.yaml#/paths/~1pets/post/responses/201
+```
+
+Headers described with `content` (a media type) instead of `schema` are not checked.
+
+To leave headers out, as before 0.3.0, use `checkHeaders: false` in `setupOpenApi` or in one check
+(see [Options](#options)).
 
 ## Examples
 
@@ -182,13 +242,15 @@ setupOpenApi({
 |---|---|---|
 | `spec` | (required) | Path of the spec file, relative to the working directory, or the spec as an object. `$ref`s to other local files are followed, and so are `$ref`s to a schema's `$id` (OpenAPI 3.1) or to a JSON Schema meta-schema. Other remote URLs are not fetched; the spec fails to load. |
 | `strict` | `false` | Fail on response properties that the schema does not document. |
+| `checkHeaders` | `true` | Check the [response headers](#response-headers) the spec documents. |
 | `coverage` | `false` | Report documented responses that no test checked. `{ failOnUncovered: true }` fails the run when there are any. `{ output }` changes the report file (default `openapi-coverage.json`). |
 | `ignorePaths` | `[]` | Paths to skip in checks and in the coverage report. |
 
-`strict` can also be set for one check:
+`strict` and `checkHeaders` can also be set for one check:
 
 ```ts
 expect(response).toSatisfyApiSpec({ strict: false });
+expect(response).toSatisfyApiSpec({ checkHeaders: false });
 ```
 
 ### ignorePaths
@@ -314,6 +376,9 @@ const result = validateResponse(spec, response, { strict: true });
 // { ok: boolean; errors: ValidationError[]; match?: { pathTemplate, method, statusKey } }
 ```
 
+`validateResponse` takes `checkHeaders` too. A header error has `kind: 'header'`, the header's name as
+the spec writes it in `header`, and an empty `instancePath`.
+
 `validateSchema(spec, value, 'User')` checks a value against a schema in `components.schemas`.
 
 ## jest-openapi issues this fixes
@@ -322,6 +387,7 @@ Each has a regression test.
 
 | Issue | |
 |---|---|
+| [#205](https://github.com/openapi-library/OpenAPIValidators/issues/205) | Response headers are checked |
 | [#216](https://github.com/openapi-library/OpenAPIValidators/issues/216) | `$ref` to a schema in another file |
 | [#226](https://github.com/openapi-library/OpenAPIValidators/issues/226) | Range (`4XX`) and `default` responses, including a shared `$ref` response |
 | [#229](https://github.com/openapi-library/OpenAPIValidators/issues/229) | A literal path segment wins over a parameter |
