@@ -1,4 +1,5 @@
 import { mkdtempSync, rmSync } from 'node:fs';
+import { EventEmitter } from 'node:events';
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -34,6 +35,34 @@ function start(handlers: Parameters<typeof setupServer>, options: ValidateMswOpt
   const runner = fakeRunner();
   watchMswResponses(server, options, runner.hooks);
   return runner;
+}
+
+/**
+ * A body that sends part of the JSON and then fails. It is emitted without a network: through MSW and
+ * the Node fetch, an erroring body trips an assertion inside undici on Node 26.
+ */
+function brokenBody(): Response {
+  const body = new ReadableStream({
+    start(controller) {
+      controller.enqueue(new TextEncoder().encode('{"id":'));
+      setTimeout(() => controller.error(new Error('boom')), 10);
+    },
+  });
+  return new Response(body, { headers: { 'Content-Type': 'application/json', ...requestId } });
+}
+
+/** Watches a stand-in for an MSW server whose life-cycle events the test emits itself. */
+function startEmitter() {
+  setupOpenApi({ spec: mswSpec });
+  const events = new EventEmitter();
+  const runner = fakeRunner();
+  watchMswResponses({ events }, {}, runner.hooks);
+  const mocked = (url: string, response: Response) => {
+    const request = new Request(url);
+    events.emit('request:start', { request });
+    events.emit('response:mocked', { request, response });
+  };
+  return { runner, mocked };
 }
 
 describe('watchMswResponses', () => {
@@ -274,24 +303,11 @@ describe('watchMswResponses', () => {
   });
 
   it('reports every response it could not check together with the violations, in one error', async () => {
-    const broken = () => {
-      const body = new ReadableStream({
-        start(controller) {
-          controller.enqueue(new TextEncoder().encode('{"id":'));
-          setTimeout(() => controller.error(new Error('boom')), 10);
-        },
-      });
-      return new HttpResponse(body, { headers: { 'Content-Type': 'application/json', ...requestId } });
-    };
-    const runner = start([
-      http.get('https://api.example.com/pets/1', broken),
-      http.get('https://api.example.com/pets/2', broken),
-      http.get('https://api.example.com/pets/3', () => HttpResponse.json({ id: 3 }, { headers: requestId })),
-    ]);
+    const { runner, mocked } = startEmitter();
 
-    await fetch('https://api.example.com/pets/1');
-    await fetch('https://api.example.com/pets/2');
-    await fetch('https://api.example.com/pets/3');
+    mocked('https://api.example.com/pets/1', brokenBody());
+    mocked('https://api.example.com/pets/2', brokenBody());
+    mocked('https://api.example.com/pets/3', Response.json({ id: 3 }, { headers: requestId }));
 
     const message = await runner.afterEach().then(
       () => '',
@@ -341,19 +357,9 @@ describe('watchMswResponses', () => {
   }, 5000);
 
   it('names the test a check error comes from', async () => {
-    const runner = start([
-      http.get('https://api.example.com/pets/:id', () => {
-        const body = new ReadableStream({
-          start(controller) {
-            controller.enqueue(new TextEncoder().encode('{"id":'));
-            setTimeout(() => controller.error(new Error('boom')), 10);
-          },
-        });
-        return new HttpResponse(body, { headers: { 'Content-Type': 'application/json', ...requestId } });
-      }),
-    ]);
+    const { runner, mocked } = startEmitter();
 
-    await fetch('https://api.example.com/pets/1').catch(() => undefined);
+    mocked('https://api.example.com/pets/1', brokenBody());
     runner.startTest('next test');
 
     const error = await runner.afterEach().catch((caught: unknown) => caught);
