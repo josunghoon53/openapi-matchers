@@ -1,9 +1,11 @@
 import type {} from 'expect';
 import { toSatisfyApiSpec, toSatisfySchemaInApiSpec } from '../runtime/matchers.js';
+import { type MswEventSource, type TestHooks, type ValidateMswOptions, watchMswResponses } from '../runtime/msw.js';
 import { configure, type OpenApiOptions } from '../runtime/state.js';
 import type { ValidateOptions } from '../types.js';
 
-export type { OpenApiOptions };
+export { OpenApiMockError } from '../runtime/msw.js';
+export type { MswEventSource, OpenApiOptions, ValidateMswOptions };
 
 export interface JestExpect {
   extend(matchers: Record<string, (...args: never[]) => unknown>): void;
@@ -28,6 +30,14 @@ export function setupOpenApi(options: JestOpenApiOptions): void {
   (expect ?? globalJestExpect()).extend({ toSatisfyApiSpec, toSatisfySchemaInApiSpec });
 }
 
+/**
+ * Checks every response the MSW handlers return against the spec of setupOpenApi(), and fails the
+ * test that got a response the spec does not allow. Call it in a setupFilesAfterEnv file after setupOpenApi().
+ */
+export function validateMswResponses(server: MswEventSource, options: ValidateMswOptions = {}): void {
+  watchMswResponses(server, options, jestHooks());
+}
+
 /** The jest-openapi way: jestOpenAPI(path.resolve('openapi.yaml')) or jestOpenAPI(specObject). */
 export default function jestOpenAPI(spec: string | object): void {
   setupOpenApi({ spec });
@@ -43,6 +53,25 @@ function globalJestExpect(): JestExpect {
     );
   }
   return candidate as JestExpect;
+}
+
+interface JestGlobals {
+  afterEach?: (fn: () => Promise<void>) => void;
+  afterAll?: (fn: () => Promise<void>) => void;
+  expect?: { getState?: () => { currentTestName?: string } };
+}
+
+function jestHooks(): TestHooks {
+  const { afterEach, afterAll, expect } = globalThis as JestGlobals;
+
+  if (typeof afterEach !== 'function' || typeof afterAll !== 'function' || typeof expect?.getState !== 'function') {
+    throw new Error(
+      'validateMswResponses needs the globals of Jest (afterEach, afterAll and expect). ' +
+        'Call it from a setupFilesAfterEnv file; with injectGlobals: false it is not available.',
+    );
+  }
+  const getState = expect.getState;
+  return { afterEach, afterAll, currentTest: () => getState().currentTestName };
 }
 
 declare module 'expect' {

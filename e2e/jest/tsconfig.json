@@ -8,5 +8,5 @@
     "noEmit": true,
     "types": ["node", "jest"]
   },
-  "include": ["types.test-d.ts"]
+  "include": ["types.test-d.ts", "msw.test-d.ts"]
 }

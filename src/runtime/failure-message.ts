@@ -38,3 +38,37 @@ export function formatErrorList(heading: string, errors: readonly ValidationErro
 function label(error: ValidationError): string {
   return error.kind === 'header' ? `header ${(error.header ?? '').toLowerCase()}` : error.instancePath;
 }
+
+export interface MockViolation {
+  response: Pick<NormalizedResponse, 'method' | 'url' | 'status'>;
+  errors: readonly ValidationError[];
+  /** The test the request started in, when that is not the test being failed. */
+  requestedIn?: string;
+}
+
+/**
+ * Lists the MSW mock responses that do not satisfy the spec, one block per response:
+ *
+ *   MSW mock response does not satisfy the API spec
+ *
+ *     GET https://api.example.com/v1/pets/1 → 200 (mocked)
+ *     requested in: shows the pet
+ *
+ *       $.name  is required but missing
+ *               at openapi.yaml#/components/schemas/Pet
+ *
+ *       spec: openapi.yaml#/paths/~1pets~1{petId}/get/responses/200/content/application~1json
+ */
+export function formatMockViolations(violations: readonly MockViolation[]): string {
+  const heading =
+    violations.length === 1
+      ? 'MSW mock response does not satisfy the API spec'
+      : `${violations.length} MSW mock responses do not satisfy the API spec`;
+  const blocks = violations.map((violation) => {
+    const [title = '', ...rest] = formatErrorList(`${describeResponse(violation.response)} (mocked)`, violation.errors).split('\n');
+    const lines = [title, ...(violation.requestedIn === undefined ? [] : [`requested in: ${violation.requestedIn}`]), ...rest];
+    return lines.map((line) => (line === '' ? '' : `  ${line}`)).join('\n');
+  });
+
+  return [heading, ...blocks].join('\n\n');
+}

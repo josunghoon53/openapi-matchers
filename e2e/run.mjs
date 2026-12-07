@@ -36,6 +36,10 @@ function run(cwd, args, env = {}) {
   return { status, output: `${result.error ? `${result.error.message}\n` : ''}${result.stdout ?? ''}${result.stderr ?? ''}` };
 }
 
+function mockFailed(result) {
+  return result.status === 1 && result.output.includes('MSW mock response does not satisfy the API spec') && result.output.includes('$.name');
+}
+
 function failedOnUncovered(result) {
   return result.status !== null && result.status !== 0 && result.output.includes('(failOnUncovered)');
 }
@@ -134,17 +138,19 @@ async function packageChecks(tarball) {
   for (const name of ['shared', 'vitest', 'jest']) cpSync(join(root, 'e2e', name), join(workspace, name), { recursive: true });
 
   const vitestDir = join(workspace, 'vitest');
-  npm(vitestDir, ['install', '--no-audit', '--no-fund', '-D', tarball, `vitest@${vitest}`, `typescript@${typescript}`, '@types/node@22']);
+  npm(vitestDir, ['install', '--no-audit', '--no-fund', '-D', tarball, `vitest@${vitest}`, `typescript@${typescript}`, '@types/node@22', 'msw@3']);
 
   let result = run(vitestDir, ['vitest', 'run']);
   check('vitest: matchers and coverage', result.status === 0 && result.output.includes('2/10 documented responses tested'), result.output);
   result = run(vitestDir, ['vitest', 'run'], { FAIL_ON_UNCOVERED: '1' });
   check('vitest: failOnUncovered fails the run', failedOnUncovered(result), result.output);
+  result = run(vitestDir, ['vitest', 'run', 'mocks.test.ts'], { MSW_DRIFT: '1' });
+  check('vitest: a mock that breaks the spec fails its test (msw 3)', mockFailed(result), result.output);
   result = run(vitestDir, ['tsc', '-p', '.']);
   check('vitest: types (skipLibCheck false)', result.status === 0, result.output);
   // A file change reruns that file; the reporter reports each run on its own.
   result = await watch(vitestDir, 'vitest/vitest.mjs', ['watch'], [
-    { until: 'documented responses tested in this run (3 test files)' },
+    { until: 'documented responses tested in this run (4 test files)' },
     { action: () => appendFileSync(join(vitestDir, 'pets.test.ts'), '\n'), until: 'documented responses tested in this run (1 test file)' },
   ], { FAIL_ON_UNCOVERED: '1' });
   check('vitest watch: reports every run, failOnUncovered does not stop watching', result.ok && result.output.includes('failOnUncovered applies to single runs'), result.output);
@@ -157,12 +163,16 @@ async function packageChecks(tarball) {
   }
 
   const jestDir = join(workspace, 'jest');
-  npm(jestDir, ['install', '--no-audit', '--no-fund', '-D', tarball, `jest@${jest}`, `@jest/globals@${jest}`, `@types/jest@${jest}`, `typescript@${typescript}`, '@types/node@22']);
+  // MSW 3 is ESM only, and MSW 2.12+ pulls in ESM-only packages that CommonJS Jest cannot require without
+  // extra setup (MSW does not support Jest officially). MSW 2.10 runs as is, which is all this check needs.
+  npm(jestDir, ['install', '--no-audit', '--no-fund', '-D', tarball, `jest@${jest}`, `@jest/globals@${jest}`, `@types/jest@${jest}`, `typescript@${typescript}`, '@types/node@22', 'msw@2.10']);
 
   result = run(jestDir, ['jest']);
   check('jest: matchers, jestOpenAPI and coverage', result.status === 0 && result.output.includes('2/10 documented responses tested'), result.output);
   result = run(jestDir, ['jest'], { FAIL_ON_UNCOVERED: '1' });
   check('jest: failOnUncovered fails the run', failedOnUncovered(result), result.output);
+  result = run(jestDir, ['jest', 'mocks.test.js'], { MSW_DRIFT: '1' });
+  check('jest: a mock that breaks the spec fails its test (msw 2)', mockFailed(result), result.output);
   if (process.platform !== 'win32') {
     for (const signal of ['SIGINT', 'SIGTERM']) {
       result = await interrupt(jestDir, 'jest/bin/jest.js', [], signal);
