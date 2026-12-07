@@ -21,7 +21,8 @@ working directory, so the message alone says which file and which schema to look
 
 It is a successor to [jest-openapi](https://github.com/openapi-library/OpenAPIValidators), which is
 no longer maintained. The matcher names and arguments are the same, so most test files keep working:
-with Jest, usually only [the import changes](#coming-from-jest-openapi). On top of that:
+with Jest, usually only the import changes ([migration guide](docs/migrating-from-jest-openapi.md),
+including a move to Vitest). On top of that:
 
 - **Vitest** as well as Jest.
 - **OpenAPI 3.1**, and `$ref`s to other files.
@@ -95,7 +96,8 @@ setupOpenApi({ spec: './openapi.yaml', expect });
 
 ### Coming from jest-openapi
 
-Change the import. The default export works the same way:
+The [migration guide](docs/migrating-from-jest-openapi.md) has the steps, including a move to Vitest.
+In short, change the import. The default export works the same way:
 
 ```js
 import jestOpenAPI from 'openapi-matchers/jest';

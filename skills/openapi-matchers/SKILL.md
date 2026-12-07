@@ -1,6 +1,6 @@
 ---
 name: openapi-matchers
-description: Use when adding tests that check API responses against an OpenAPI spec with openapi-matchers (toSatisfyApiSpec, toSatisfySchemaInApiSpec), when one of those tests fails, or when asked which documented responses have no test.
+description: Use when adding tests that check API responses against an OpenAPI spec with openapi-matchers (toSatisfyApiSpec, toSatisfySchemaInApiSpec), when one of those tests fails, when asked which documented responses have no test, or when migrating from jest-openapi.
 ---
 
 # openapi-matchers
@@ -76,6 +76,16 @@ Other first lines:
 - `… is not documented for … Documented status codes: …`: the handler returned a status the spec does
   not list. Usually the handler is wrong (an unexpected 500 hides a real error); otherwise document it.
 - `is not documented in the schema (strict)`: `strict: true` found a property the schema leaves out.
+
+## Migrate from jest-openapi
+
+Replace the package (`npm uninstall jest-openapi`, `npm install --save-dev openapi-matchers`), change
+every `'jest-openapi'` import to `'openapi-matchers/jest'`, and run the tests. The matchers and the
+`jestOpenAPI(path)` default export stay the same. A test that fails only after the switch has usually
+found a real mismatch: documented response headers are now checked, and some jest-openapi bugs no longer
+hide errors. Handle it as in "Read a failure"; set `checkHeaders: false` only if the user wants the
+jest-openapi behavior. Steps, including a move to Vitest:
+https://github.com/josunghoon53/openapi-matchers/blob/master/docs/migrating-from-jest-openapi.md
 
 ## Check MSW mocks
 

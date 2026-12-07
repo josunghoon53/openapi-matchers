@@ -16,7 +16,7 @@ Key facts:
 ## Docs
 
 - [README](https://github.com/josunghoon53/openapi-matchers/blob/master/README.md): setup for Vitest and Jest, accepted responses, options, coverage, use without a test runner
-- [Coming from jest-openapi](https://github.com/josunghoon53/openapi-matchers/blob/master/README.md#coming-from-jest-openapi): what changes when migrating
+- [Migrating from jest-openapi](https://github.com/josunghoon53/openapi-matchers/blob/master/docs/migrating-from-jest-openapi.md): steps for Jest, moving to Vitest, and what can change
 - [Agent skill](https://github.com/josunghoon53/openapi-matchers/blob/master/skills/openapi-matchers/SKILL.md): steps for a coding agent that adds contract tests or fixes a failing one
 
 ## Examples
