@@ -152,7 +152,6 @@ function axiosUrl(config: AxiosResponse['config']): string {
   return `${config.baseURL.replace(/\/+$/, '')}/${url.replace(/^\/+/, '')}`;
 }
 
-/** Hand-made objects may not follow the conventions (header case, method case), so they are normalized too. */
 /** A Fastify inject() response (light-my-request). The request's method and URL are on raw.req. */
 interface InjectResponse {
   statusCode: number;
@@ -195,6 +194,7 @@ function fromInject(response: InjectResponse): NormalizedResponse {
   return { method: response.raw.req.method.toUpperCase(), url: response.raw.req.url, status: response.statusCode, headers, body };
 }
 
+/** Hand-made objects may not follow the conventions (header case, method case), so they are normalized too. */
 function fromNormalized(response: NormalizedResponse): NormalizedResponse {
   return {
     method: response.method.toUpperCase(),
