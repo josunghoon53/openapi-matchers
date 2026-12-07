@@ -100,6 +100,63 @@ describe('a text body that looks like JSON, read with axios in Node', () => {
   });
 });
 
+/** The parts of a Fastify inject() (light-my-request) response that openapi-matchers reads. */
+function injectResponse(options: { method?: string; url?: string; statusCode?: number; contentType?: string; payload?: Buffer }) {
+  const payload = options.payload ?? Buffer.alloc(0);
+  return {
+    raw: { req: { method: options.method ?? 'GET', url: options.url ?? '/pets/1' }, res: {} },
+    headers: options.contentType === undefined ? {} : { 'content-type': options.contentType },
+    statusCode: options.statusCode ?? 200,
+    statusMessage: 'OK',
+    rawPayload: payload,
+    payload: payload.toString(),
+    body: payload.toString(),
+    json: () => JSON.parse(payload.toString()),
+  };
+}
+
+describe('normalizeResponse with a Fastify inject() response', () => {
+  it('reads method, path with query, status, headers and the parsed JSON body', () => {
+    const response = normalizeResponse(
+      injectResponse({ method: 'POST', url: '/pets?x=1', statusCode: 201, contentType: 'application/json; charset=utf-8', payload: Buffer.from('{"id":1}') }),
+    );
+
+    expect(response).toEqual({
+      method: 'POST',
+      url: '/pets?x=1',
+      status: 201,
+      headers: { 'content-type': 'application/json; charset=utf-8' },
+      body: { id: 1 },
+    });
+  });
+
+  it('upper-cases the method', () => {
+    expect(normalizeResponse(injectResponse({ method: 'get' })).method).toBe('GET');
+  });
+
+  it('gives the text of a text body', () => {
+    const response = injectResponse({ contentType: 'text/plain; charset=utf-8', payload: Buffer.from('hello') });
+    expect(normalizeResponse(response).body).toBe('hello');
+  });
+
+  it('gives a Buffer for a binary body', () => {
+    const response = injectResponse({ contentType: 'image/png', payload: Buffer.from([1, 2, 3]) });
+    const body = normalizeResponse(response).body;
+
+    expect(body).toBeInstanceOf(Uint8Array);
+    expect([...(body as Uint8Array)]).toEqual([1, 2, 3]);
+  });
+
+  it('gives undefined for an empty body', () => {
+    expect(normalizeResponse(injectResponse({ statusCode: 204 })).body).toBeUndefined();
+  });
+
+  it('keeps a JSON content type body that is not JSON as text', () => {
+    const response = injectResponse({ contentType: 'application/json', payload: Buffer.from('not json') });
+    expect(normalizeResponse(response).body).toBe('not json');
+  });
+});
+
 describe('normalizeResponse with other values', () => {
   it('returns a normalized response with the same values', () => {
     const response = { method: 'GET', url: '/pets', status: 200, headers: {}, body: [] };
@@ -123,5 +180,9 @@ describe('normalizeResponse with other values', () => {
 
   it('rejects anything else', () => {
     expect(() => normalizeResponse({ foo: 1 })).toThrow(UnsupportedResponseError);
+  });
+
+  it('names Fastify inject() responses in the error for an unsupported object', () => {
+    expect(() => normalizeResponse({ foo: 1 })).toThrow('Pass a supertest, axios or Fastify inject() response');
   });
 });

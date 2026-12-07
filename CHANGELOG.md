@@ -4,6 +4,15 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+
+- Fastify `app.inject()` responses can be passed to `toSatisfyApiSpec()` as is, like supertest
+  responses. Text bodies are checked as text and binary bodies are skipped, as with supertest.
+- [examples/fastify](examples/fastify): a Fastify app checked against the document `@fastify/swagger`
+  builds from its route schemas.
+
 ## [0.4.1] - 2026-12-08
 
 ### Added

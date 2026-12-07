@@ -1,4 +1,4 @@
-import { isJsonMediaType } from '../media-type.js';
+import { isJsonMediaType, isTextMediaType } from '../media-type.js';
 import type { NormalizedResponse } from '../types.js';
 
 export class UnsupportedResponseError extends Error {
@@ -10,12 +10,13 @@ type Unknown = Record<string, unknown>;
 const isObject = (value: unknown): value is Unknown => value !== null && typeof value === 'object';
 
 /**
- * Turns a supertest or axios response, or an already normalized response, into a NormalizedResponse.
- * fetch and Playwright responses have to be read first with fromFetch() or fromPlaywright().
+ * Turns a supertest, axios or Fastify inject() response, or an already normalized response, into a
+ * NormalizedResponse. fetch and Playwright responses have to be read first with fromFetch() or fromPlaywright().
  */
 export function normalizeResponse(response: unknown): NormalizedResponse {
   if (isSupertest(response)) return fromSupertest(response);
   if (isAxios(response)) return fromAxios(response);
+  if (isInject(response)) return fromInject(response);
   if (isNormalized(response)) return fromNormalized(response);
 
   if (typeof Response !== 'undefined' && response instanceof Response) {
@@ -31,7 +32,7 @@ export function normalizeResponse(response: unknown): NormalizedResponse {
   }
 
   throw new UnsupportedResponseError(
-    'Unsupported response object. Pass a supertest or axios response, the result of fromFetch() or fromPlaywright(), ' +
+    'Unsupported response object. Pass a supertest, axios or Fastify inject() response, the result of fromFetch() or fromPlaywright(), ' +
       'or an object with { method, url, status, headers, body }.',
   );
 }
@@ -149,6 +150,48 @@ function axiosUrl(config: AxiosResponse['config']): string {
   const url = config.url ?? '';
   if (/^[a-z][a-z\d+.-]*:/i.test(url) || !config.baseURL) return url;
   return `${config.baseURL.replace(/\/+$/, '')}/${url.replace(/^\/+/, '')}`;
+}
+
+/** A Fastify inject() response (light-my-request). The request's method and URL are on raw.req. */
+interface InjectResponse {
+  statusCode: number;
+  headers: unknown;
+  /** The payload decoded as UTF-8. A binary payload does not survive this, so rawPayload is used for it. */
+  body: string;
+  rawPayload: Uint8Array;
+  raw: { req: { method: string; url: string } };
+}
+
+function isInject(value: unknown): value is InjectResponse {
+  return (
+    isObject(value) &&
+    typeof value.statusCode === 'number' &&
+    value.rawPayload instanceof Uint8Array &&
+    typeof value.body === 'string' &&
+    isObject(value.raw) &&
+    isObject(value.raw.req) &&
+    typeof value.raw.req.method === 'string' &&
+    typeof value.raw.req.url === 'string'
+  );
+}
+
+function fromInject(response: InjectResponse): NormalizedResponse {
+  const headers = lowerCaseHeaders(response.headers);
+  const contentType = headers['content-type'];
+  let body: unknown;
+
+  if (response.rawPayload.length === 0) {
+    body = undefined;
+  } else if (isJsonMediaType(contentType)) {
+    body = parseTextBody(response.body, contentType);
+  } else if (isTextMediaType(contentType)) {
+    body = response.body;
+  } else {
+    // Binary bodies stay bytes, as supertest gives them, so they are not compared as text.
+    body = response.rawPayload;
+  }
+
+  return { method: response.raw.req.method.toUpperCase(), url: response.raw.req.url, status: response.statusCode, headers, body };
 }
 
 /** Hand-made objects may not follow the conventions (header case, method case), so they are normalized too. */

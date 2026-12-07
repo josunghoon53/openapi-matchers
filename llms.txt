@@ -6,7 +6,7 @@ Key facts:
 
 - Install: `npm install --save-dev openapi-matchers`. Needs Node.js 22.12+, and Vitest 5+ or Jest 29+.
 - Setup is one call in a setup file: `setupOpenApi({ spec: './openapi.yaml' })`, imported from `openapi-matchers/vitest` or `openapi-matchers/jest`. `spec` is a path relative to the working directory, or the spec as an object (for example the document `@nestjs/swagger` builds).
-- Accepted responses: supertest, axios, `fromFetch(await fetch(url))`, `fromPlaywright(apiResponse, { method })`, or any `{ method, url, status, headers, body }` object.
+- Accepted responses: supertest, axios, Fastify `app.inject()` (as is), `fromFetch(await fetch(url))`, `fromPlaywright(apiResponse, { method })`, or any `{ method, url, status, headers, body }` object.
 - A failure lists each problem by body path (`$.owner.name`) or header (`header location`), followed by `at <file>#<pointer>`, the schema that rejected the value. The last line, `spec: <file>#<pointer>`, is where the response is documented. Decide whether the code or the spec is wrong before changing either.
 - Documented response headers are checked: `required` ones must be present, and values must match their schemas. Undocumented headers never fail.
 - MSW mocks: `validateMswResponses(server)` after `setupOpenApi()` fails the test whose MSW mock response does not match the spec. Paths the spec does not document are skipped unless `unknownPaths: 'fail'`.
@@ -22,6 +22,7 @@ Key facts:
 ## Examples
 
 - [examples/express](https://github.com/josunghoon53/openapi-matchers/tree/master/examples/express): Express app checked with supertest, axios, fetch and Playwright, under Vitest and Jest
+- [examples/fastify](https://github.com/josunghoon53/openapi-matchers/tree/master/examples/fastify): Fastify app checked with `app.inject()` against the document `@fastify/swagger` builds
 - [examples/nest](https://github.com/josunghoon53/openapi-matchers/tree/master/examples/nest): NestJS app checked against the document `@nestjs/swagger` builds
 
 ## Optional

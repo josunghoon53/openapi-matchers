@@ -197,6 +197,7 @@ async function packageChecks(tarball) {
 // fail (`.not` and `toThrow`), so a run that passes shows that the matchers really validate.
 const exampleCommands = {
   express: [['vitest', 'run'], ['jest'], ['tsc', '-p', '.']],
+  fastify: [['vitest', 'run'], ['tsc', '-p', '.']],
   nest: [['vitest', 'run'], ['tsc', '-p', '.']],
 };
 
