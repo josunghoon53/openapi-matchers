@@ -7,7 +7,7 @@ import { join } from 'node:path';
 
 import { http, HttpResponse, passthrough, type JsonBodyType } from 'msw';
 import { setupServer } from 'msw/node';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { COVERAGE_DIR_ENV } from '../../src/coverage/recorder.js';
 import { OpenApiMockError, watchMswResponses, type ValidateMswOptions } from '../../src/runtime/msw.js';
@@ -21,9 +21,26 @@ const pet = (body: JsonBodyType, init: ResponseInit = { headers: requestId }) =>
   http.get('https://api.example.com/pets/:id', () => HttpResponse.json(body, init));
 
 const servers: Array<ReturnType<typeof setupServer>> = [];
-afterEach(() => {
+
+// A response whose body the test leaves unread is aborted by undici when it is garbage collected. If its
+// connection closes after that, Node 26 fails an assertion inside undici at a random later test. So every
+// response is kept, and the unread bodies are cancelled before the server closes.
+const realFetch = globalThis.fetch;
+const responses: Response[] = [];
+beforeEach(() => {
+  vi.stubGlobal('fetch', async (...args: Parameters<typeof fetch>) => {
+    const response = await realFetch(...args);
+    responses.push(response);
+    return response;
+  });
+});
+afterEach(async () => {
+  for (const response of responses.splice(0)) {
+    if (!response.bodyUsed) await response.body?.cancel().catch(() => undefined);
+  }
   for (const server of servers.splice(0)) server.close();
   vi.unstubAllEnvs();
+  vi.unstubAllGlobals();
 });
 
 /** Starts MSW with the handlers and watches it with a fake runner. */
