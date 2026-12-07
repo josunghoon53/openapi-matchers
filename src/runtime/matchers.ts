@@ -1,11 +1,9 @@
-import { matchOperation } from '../match/match-operation.js';
 import { normalizeResponse } from '../response/normalize-response.js';
 import type { ValidateOptions } from '../types.js';
 import { selectResponse } from '../validate/select-response.js';
-import { validateResponse } from '../validate/validate-response.js';
 import { validateSchema } from '../validate/validate-schema.js';
+import { checkResponse } from './check-response.js';
 import { describeResponse, formatErrorList } from './failure-message.js';
-import { isIgnoredRequest, isIgnoredTemplate, isIgnoredTemplateAt } from './ignore-paths.js';
 import { getState } from './state.js';
 
 export interface MatcherResult {
@@ -23,17 +21,13 @@ export function toSatisfyApiSpec(received: unknown, options: ValidateOptions = {
     message: () => `expected ${subject} not to satisfy the API spec, but its path is in ignorePaths`,
   };
 
-  // Decided before validation, so a method or status the spec does not document is skipped too.
-  const lookup = matchOperation(state.spec.document, response.method, response.url, state.spec.resolveRef);
-  const templateIgnored =
-    lookup.kind !== 'path-not-found' &&
-    (isIgnoredTemplateAt(state.ignorePaths, lookup.pathTemplate, lookup.base) ||
-      isIgnoredTemplate(state.ignorePaths, state.spec.document, lookup.pathTemplate));
+  const outcome = checkResponse(state, response, options);
 
-  if (templateIgnored) return ignored;
+  if (outcome.kind === 'ignored-template') return ignored;
 
-  if (isIgnoredRequest(state.ignorePaths, state.spec.document, response.url)) {
+  if (outcome.kind === 'ignored-request') {
     // Only this request was skipped, so only its documented response leaves the coverage list.
+    const { lookup } = outcome;
     if (lookup.kind === 'matched') {
       const selection = selectResponse(lookup.operation, response.status, state.spec.resolveRef);
       if (selection.kind === 'found') {
@@ -43,10 +37,7 @@ export function toSatisfyApiSpec(received: unknown, options: ValidateOptions = {
     return ignored;
   }
 
-  const result = validateResponse(state.spec, response, {
-    strict: options.strict ?? state.strict,
-    checkHeaders: options.checkHeaders ?? state.checkHeaders,
-  });
+  const { result } = outcome;
   const { match } = result;
 
   if (match?.statusKey) {
