@@ -9,6 +9,8 @@
     "vitest",
     "jest-openapi",
     "matchers",
+    "toSatisfyApiSpec",
+    "msw",
     "api-testing",
     "contract-testing",
     "response-validation",
