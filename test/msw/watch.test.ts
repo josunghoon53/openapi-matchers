@@ -19,7 +19,7 @@ import { mswSpec, requestId } from './spec.js';
 const pet = (body: JsonBodyType, init: ResponseInit = { headers: requestId }) =>
   http.get('https://api.example.com/pets/:id', () => HttpResponse.json(body, init));
 
-const servers: Array<{ close(): void }> = [];
+const servers: Array<ReturnType<typeof setupServer>> = [];
 afterEach(() => {
   for (const server of servers.splice(0)) server.close();
   vi.unstubAllEnvs();
@@ -245,5 +245,92 @@ describe('watchMswResponses', () => {
     } finally {
       rmSync(directory, { recursive: true, force: true });
     }
+  });
+
+  it('does not fail the test when a handler throws, since MSW reports that itself', async () => {
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const runner = start([
+        http.get('https://api.example.com/pets/:id', () => {
+          throw new Error('handler bug');
+        }),
+      ]);
+
+      await fetch('https://api.example.com/pets/1');
+
+      await expect(runner.afterEach()).resolves.toBeUndefined();
+    } finally {
+      consoleError.mockRestore();
+    }
+  });
+
+  it('reports every response it could not check together with the violations, in one error', async () => {
+    const broken = () => {
+      const body = new ReadableStream({
+        start(controller) {
+          controller.enqueue(new TextEncoder().encode('{"id":'));
+          setTimeout(() => controller.error(new Error('boom')), 10);
+        },
+      });
+      return new HttpResponse(body, { headers: { 'Content-Type': 'application/json', ...requestId } });
+    };
+    const runner = start([
+      http.get('https://api.example.com/pets/1', broken),
+      http.get('https://api.example.com/pets/2', broken),
+      http.get('https://api.example.com/pets/3', () => HttpResponse.json({ id: 3 }, { headers: requestId })),
+    ]);
+
+    await fetch('https://api.example.com/pets/1');
+    await fetch('https://api.example.com/pets/2');
+    await fetch('https://api.example.com/pets/3');
+
+    const message = await runner.afterEach().then(
+      () => '',
+      (error: Error) => error.message,
+    );
+    expect(message).toContain('$.name  is required but missing');
+    expect(message).toContain('Could not check the MSW mock response of GET https://api.example.com/pets/1: ');
+    expect(message).toContain('Could not check the MSW mock response of GET https://api.example.com/pets/2: ');
+    await expect(runner.afterEach()).resolves.toBeUndefined();
+  });
+
+  it('gives up on a body that never finishes', async () => {
+    const runner = start([
+      http.get(
+        'https://api.example.com/pets/:id',
+        // The body never ends.
+        () =>
+          new HttpResponse(new ReadableStream({ start: (controller) => controller.enqueue(new TextEncoder().encode('{"id":1}\n')) }), {
+            headers: { 'Content-Type': 'application/x-ndjson', ...requestId },
+          }),
+      ),
+    ]);
+
+    await fetch('https://api.example.com/pets/1');
+
+    await expect(runner.afterEach()).rejects.toThrow('body did not finish within 2000 ms');
+  }, 5000);
+
+  it('leaves the body readable for a listener that is registered after it', async () => {
+    const seen: string[] = [];
+    const runner = start([pet({ id: 1, name: 'Rex' })]);
+    // A user listener registered after the check of this module.
+    servers.at(-1)!.events.on('response:mocked', ({ response }: { response: Response }) => {
+      void response.text().then((text) => seen.push(text));
+    });
+
+    await fetch('https://api.example.com/pets/1');
+    await expect(runner.afterEach()).resolves.toBeUndefined();
+    await vi.waitFor(() => expect(seen).toEqual(['{"id":1,"name":"Rex"}']));
+  });
+
+  it('checks the status of an event stream', async () => {
+    const runner = start([
+      http.get('https://api.example.com/events', () => new HttpResponse('data: 1\n\n', { status: 418, headers: { 'Content-Type': 'text/event-stream' } })),
+    ]);
+
+    await fetch('https://api.example.com/events');
+
+    await expect(runner.afterEach()).rejects.toThrow('→ 418 (mocked)');
   });
 });
