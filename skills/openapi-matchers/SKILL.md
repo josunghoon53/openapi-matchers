@@ -77,6 +77,14 @@ Other first lines:
   not list. Usually the handler is wrong (an unexpected 500 hides a real error); otherwise document it.
 - `is not documented in the schema (strict)`: `strict: true` found a property the schema leaves out.
 
+## Check MSW mocks
+
+When the front-end tests mock the API with MSW, add `validateMswResponses(server)` after
+`setupOpenApi()` in the setup file. A test then fails when a mock returns what the spec does not
+allow; the message has the same body paths and `at` lines. Fix the mock to match the spec, unless
+the spec is the one that is behind the API. A failure with `requested in: <test>` comes from a
+request that test did not wait for: make that test wait for the result, not the one that failed.
+
 ## Find untested responses
 
 Enable `coverage: true` and the global setup (`openapi-matchers/vitest/global`, or

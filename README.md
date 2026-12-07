@@ -28,6 +28,7 @@ with Jest, usually only [the import changes](#coming-from-jest-openapi). On top 
 - **Failure messages that point at the field**, and at the closest branch of a `oneOf`.
 - **[Response headers](#response-headers)** are checked against the spec too.
 - **[Coverage](#coverage)**: the documented responses that no test checked.
+- **[MSW mocks](#msw-mocks)** are checked against the spec, so a mock cannot drift from the API.
 - **[14 open jest-openapi issues fixed](#jest-openapi-issues-this-fixes)**, each with a regression test.
 
 ## Install
@@ -365,6 +366,64 @@ global teardown and does not need the reporter.
 
 Jest runs the global setup and teardown for every run in `--watch` and `--watchAll`, so nothing
 else is needed.
+
+## MSW mocks
+
+Front-end tests often mock the API with [MSW](https://mswjs.io). Nothing checks those mocks, so a test
+keeps passing after the API changes or a mock is written wrong. `validateMswResponses()` checks every
+response an MSW handler returns against the spec, and fails the test that got one the spec does not
+allow:
+
+```ts
+// vitest.setup.ts (Jest: a setupFilesAfterEnv file, importing from 'openapi-matchers/jest')
+import { setupOpenApi, validateMswResponses } from 'openapi-matchers/vitest';
+import { server } from './mocks/server';
+
+setupOpenApi({ spec: './openapi.yaml' });
+validateMswResponses(server);
+
+beforeAll(() => server.listen());
+afterEach(() => server.resetHandlers());
+afterAll(() => server.close());
+```
+
+```
+MSW mock response does not satisfy the API spec
+
+  GET https://api.example.com/v1/pets/1 → 200 (mocked)
+
+    $.name  is required but missing
+            at openapi.yaml#/components/schemas/Pet
+    $.id    must be integer, received "1" (string)
+            at openapi.yaml#/components/schemas/Pet/properties/id
+
+    spec: openapi.yaml#/paths/~1pets~1{petId}/get/responses/200/content/application~1json
+```
+
+- The checks are those of `toSatisfyApiSpec()`, with the `strict`, `checkHeaders` and `ignorePaths` of
+  `setupOpenApi()`. Mocked responses are not counted in [coverage](#coverage): they are not the API.
+- A mock for a path the spec does not document, such as an analytics or auth host, is skipped. Pass
+  `validateMswResponses(server, { unknownPaths: 'fail' })` to fail on it instead.
+- Requests that pass through to the network (`passthrough()`) and unhandled requests are not checked.
+  For `text/event-stream` responses only the status and headers are checked: the stream may not end.
+- A mocked body that does not finish within 2 seconds fails the test with `body did not finish within
+  2000 ms`. For a stream, use `text/event-stream` (its body is not read) or put its path in
+  `ignorePaths`.
+- A handler that throws is not reported as a mock mismatch: MSW answers with a 500 and logs the
+  handler error itself.
+- A request the test does not wait for can get its response after the test ended. The next test
+  fails then, and the message names the test the request started in (`requested in: …`); after the
+  last test, `afterAll` fails. A response that arrives after `afterAll` has run is not checked. Wait
+  in the test for what the request changes, for example with `findBy…` or `waitFor` of Testing
+  Library.
+- With `test.concurrent`, a response cannot be told apart from the other tests' responses.
+- A failure is thrown as an `OpenApiMockError`, exported from `openapi-matchers/vitest` and
+  `openapi-matchers/jest`.
+- Call `validateMswResponses()` once, in the setup file. Calling it again (for example in a test file
+  too) reports each mismatch twice.
+- The `server` is any `setupServer()` of MSW 2 or 3. MSW 3 is ESM only, and recent MSW 2 releases
+  need extra setup in a CommonJS Jest project: MSW does not support Jest officially. In the browser
+  (`setupWorker()`, Vitest browser mode) openapi-matchers does not run yet.
 
 ## Without a test runner
 

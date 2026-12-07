@@ -4,6 +4,16 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+
+- `validateMswResponses(server)` in `openapi-matchers/vitest` and `openapi-matchers/jest` checks every
+  response an MSW 2 or 3 handler returns against the spec, and fails the test that got one the spec
+  does not allow. Paths the spec does not document are skipped unless `unknownPaths: 'fail'`. Mocked
+  responses are not counted in coverage. A handler that throws, and a body that does not finish within
+  2 seconds, are reported as such rather than as a mismatch.
+
 ## [0.3.0] - 2026-12-07
 
 ### Added

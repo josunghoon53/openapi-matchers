@@ -9,6 +9,7 @@ Key facts:
 - Accepted responses: supertest, axios, `fromFetch(await fetch(url))`, `fromPlaywright(apiResponse, { method })`, or any `{ method, url, status, headers, body }` object.
 - A failure lists each problem by body path (`$.owner.name`) or header (`header location`), followed by `at <file>#<pointer>`, the schema that rejected the value. The last line, `spec: <file>#<pointer>`, is where the response is documented. Decide whether the code or the spec is wrong before changing either.
 - Documented response headers are checked: `required` ones must be present, and values must match their schemas. Undocumented headers never fail.
+- MSW mocks: `validateMswResponses(server)` after `setupOpenApi()` fails the test whose MSW mock response does not match the spec. Paths the spec does not document are skipped unless `unknownPaths: 'fail'`.
 - Options: `strict` (fail on undocumented properties), `checkHeaders` (default true), `coverage` (report untested responses, needs a global setup), `ignorePaths`.
 - OpenAPI 2 (Swagger) is not supported. Remote `$ref` URLs are not fetched.
 
