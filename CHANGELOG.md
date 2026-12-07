@@ -4,6 +4,15 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Changed
+
+- A YAML spec is parsed once and kept in `node_modules/.cache/openapi-matchers`, so the test files
+  after the first read it back instead of parsing it again. With OpenAI's 4.5 MB spec, loading it in
+  each test file went from about 830 ms to 130 ms, and a run of 12 test files from 2.8 s to 0.8 s.
+  An edited spec is parsed again.
+
 ## [0.2.0] - 2026-12-07
 
 ### Changed
@@ -38,5 +47,6 @@ First release.
 - `validateResponse()` for use without a test runner.
 - Fixes for 13 open jest-openapi issues, each with a regression test (see the README).
 
+[Unreleased]: https://github.com/josunghoon53/openapi-matchers/compare/v0.2.0...HEAD
 [0.2.0]: https://github.com/josunghoon53/openapi-matchers/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/josunghoon53/openapi-matchers/releases/tag/v0.1.0

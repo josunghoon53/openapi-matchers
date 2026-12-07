@@ -5,11 +5,11 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import Ajv2020 from 'ajv/dist/2020.js';
 import type { ValidateFunction } from 'ajv/dist/2020.js';
 import addFormats from 'ajv-formats';
-import { parse as parseYaml } from 'yaml';
 
 import type { OpenApiDocument, OpenApiVersion, Spec } from '../types.js';
 import { convertOpenApi30Schemas, nullableWrappers } from './convert-schema.js';
 import { getByPointer } from './pointer.js';
+import { defaultCacheDirectory, parseYamlCached } from './yaml-cache.js';
 
 /** Ajv key of a spec that was passed as an object. */
 const OBJECT_ROOT_KEY = 'openapi-matchers:spec';
@@ -221,7 +221,7 @@ function parseFile(path: string): unknown {
   }
 
   try {
-    return path.endsWith('.json') ? JSON.parse(text) : parseYaml(text);
+    return path.endsWith('.json') ? JSON.parse(text) : parseYamlCached(path, text, defaultCacheDirectory());
   } catch (error) {
     throw new SpecError(`Could not parse ${path}: ${(error as Error).message}`);
   }

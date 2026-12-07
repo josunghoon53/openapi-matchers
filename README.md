@@ -203,6 +203,14 @@ An entry can be a string or a regular expression.
 - Strings ignore a trailing slash and the server base path: when a server URL ends in `/v1`,
   `'/health'` also skips `/v1/health/`.
 
+### YAML specs are cached
+
+Vitest runs each test file in a new process, so the setup file loads the spec once per test file.
+Parsing a large YAML spec takes much longer than reading it (OpenAI's 4.5 MB spec: about 650 ms), so
+the parsed result is kept in `node_modules/.cache/openapi-matchers` and read back by the next test
+file. An edited spec is parsed again. Delete that folder to clear the cache. JSON specs are not
+cached: they parse quickly.
+
 ### OpenAPI 3.0 keywords in a 3.1 document
 
 OpenAPI 3.1 dropped `nullable` and the boolean form of `exclusiveMinimum` and `exclusiveMaximum`,
