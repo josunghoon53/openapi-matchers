@@ -4,7 +4,7 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [0.2.1] - 2026-12-07
 
 ### Changed
 
@@ -47,6 +47,6 @@ First release.
 - `validateResponse()` for use without a test runner.
 - Fixes for 13 open jest-openapi issues, each with a regression test (see the README).
 
-[Unreleased]: https://github.com/josunghoon53/openapi-matchers/compare/v0.2.0...HEAD
+[0.2.1]: https://github.com/josunghoon53/openapi-matchers/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/josunghoon53/openapi-matchers/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/josunghoon53/openapi-matchers/releases/tag/v0.1.0

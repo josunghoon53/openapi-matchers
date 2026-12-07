@@ -1,6 +1,6 @@
 {
   "name": "openapi-matchers",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "Vitest and Jest matchers that check HTTP responses against an OpenAPI 3.0/3.1 document",
   "keywords": [
     "openapi",
