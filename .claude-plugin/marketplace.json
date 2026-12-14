@@ -7,8 +7,25 @@
   "plugins": [
     {
       "name": "openapi-matchers",
-      "source": "./",
-      "description": "Agent skill for openapi-matchers: contract tests that check API responses and MSW mocks against an OpenAPI spec"
+      "source": "./skills",
+      "description": "Agent skill for openapi-matchers: contract tests that check API responses and MSW mocks against an OpenAPI spec",
+      "strict": false,
+      "skills": [
+        "./openapi-matchers"
+      ],
+      "homepage": "https://github.com/josunghoon53/openapi-matchers",
+      "repository": "https://github.com/josunghoon53/openapi-matchers",
+      "license": "MIT",
+      "author": {
+        "name": "josunghoon53"
+      },
+      "keywords": [
+        "openapi",
+        "contract-testing",
+        "vitest",
+        "jest",
+        "msw"
+      ]
     }
   ]
 }

@@ -1,9 +1,0 @@
-{
-  "name": "openapi-matchers",
-  "description": "Agent skill for openapi-matchers: Vitest and Jest contract tests that check API responses and MSW mocks against an OpenAPI 3.0/3.1 spec",
-  "author": { "name": "josunghoon53" },
-  "homepage": "https://github.com/josunghoon53/openapi-matchers",
-  "repository": "https://github.com/josunghoon53/openapi-matchers",
-  "license": "MIT",
-  "keywords": ["openapi", "contract-testing", "vitest", "jest", "msw"]
-}
