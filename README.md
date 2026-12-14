@@ -45,6 +45,13 @@ Requires Node.js 22.12 or later, and Vitest 5 or Jest 29 or later.
 The types work with TypeScript 5 or later, with `moduleResolution` set to `node16`, `nodenext` or `bundler`,
 and also `node10` on TypeScript 5.
 
+If you write tests with a coding agent (Claude Code, Cursor, Codex and others), add the
+[agent skill](#for-coding-agents) too:
+
+```sh
+npx skills add josunghoon53/openapi-matchers
+```
+
 ## Vitest
 
 ```ts
@@ -480,7 +487,8 @@ The package ships an agent skill and an `llms.txt`:
 
 - [`skills/openapi-matchers/SKILL.md`](skills/openapi-matchers/SKILL.md): how to set up checks, read a
   failure and decide whether the code or the spec is wrong, and turn the coverage report into tests.
-  For Claude Code, copy it into your project:
+  Install it with `npx skills add josunghoon53/openapi-matchers`, which asks which agents to add it
+  to. Or, for Claude Code, copy it from the installed package:
   `mkdir -p .claude/skills && cp -r node_modules/openapi-matchers/skills/openapi-matchers .claude/skills/`
 - [`llms.txt`](llms.txt): a short summary with links, for tools that read it.
 
