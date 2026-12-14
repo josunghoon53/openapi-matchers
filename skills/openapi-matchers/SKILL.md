@@ -1,6 +1,6 @@
 ---
 name: openapi-matchers
-description: Use when adding tests that check API responses against an OpenAPI spec with openapi-matchers (toSatisfyApiSpec, toSatisfySchemaInApiSpec), when one of those tests fails, when asked which documented responses have no test, or when migrating from jest-openapi.
+description: Use when adding or fixing tests that check a JavaScript or TypeScript API's responses against its OpenAPI 3.0 or 3.1 spec (contract tests, keeping the API from drifting from the spec) in Vitest or Jest, with supertest, axios, fetch, Playwright, Fastify or NestJS; when checking MSW mocks against the spec; when finding which documented responses no test covers; when replacing jest-openapi; or when a toSatisfyApiSpec or toSatisfySchemaInApiSpec test fails.
 ---
 
 # openapi-matchers
@@ -14,7 +14,10 @@ match their schemas.
 1. Find the spec the API is served from. If there are several files and nothing says which one is
    the source of truth, ask rather than picking by name; a `legacy/` or generated copy may disagree
    with it. (Once tests run, a failure names the file that was loaded; see below.)
-2. Install: `npm install --save-dev openapi-matchers` (Node.js 22.12+, Vitest 5+ or Jest 29+).
+2. Install, unless `package.json` already lists it: `npm install --save-dev openapi-matchers`, or
+   the same with the project's package manager (`pnpm add -D`, `yarn add -D`, `bun add -d`). It needs
+   Node.js 22.12+ and Vitest 5+ or Jest 29+. If the project uses jest-openapi, follow
+   "Migrate from jest-openapi" below instead.
 3. Add a setup file and register it:
 
    ```ts

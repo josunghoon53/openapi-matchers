@@ -1,0 +1,14 @@
+{
+  "name": "openapi-matchers",
+  "owner": {
+    "name": "josunghoon53"
+  },
+  "description": "The openapi-matchers agent skill: OpenAPI contract tests in Vitest and Jest",
+  "plugins": [
+    {
+      "name": "openapi-matchers",
+      "source": "./",
+      "description": "Agent skill for openapi-matchers: contract tests that check API responses and MSW mocks against an OpenAPI spec"
+    }
+  ]
+}
