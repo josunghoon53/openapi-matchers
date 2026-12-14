@@ -14,10 +14,10 @@ const isObject = (value: unknown): value is Unknown => value !== null && typeof 
  * NormalizedResponse. fetch and Playwright responses have to be read first with fromFetch() or fromPlaywright().
  */
 export function normalizeResponse(response: unknown): NormalizedResponse {
-  if (isSupertest(response)) return fromSupertest(response);
-  if (isAxios(response)) return fromAxios(response);
-  if (isInject(response)) return fromInject(response);
-  if (isNormalized(response)) return fromNormalized(response);
+  if (isSupertest(response)) return asSentJson(fromSupertest(response));
+  if (isAxios(response)) return asSentJson(fromAxios(response));
+  if (isInject(response)) return asSentJson(fromInject(response));
+  if (isNormalized(response)) return asSentJson(fromNormalized(response));
 
   if (typeof Response !== 'undefined' && response instanceof Response) {
     throw new UnsupportedResponseError(
@@ -35,6 +35,22 @@ export function normalizeResponse(response: unknown): NormalizedResponse {
     'Unsupported response object. Pass a supertest, axios or Fastify inject() response, the result of fromFetch() or fromPlaywright(), ' +
       'or an object with { method, url, status, headers, body }.',
   );
+}
+
+/**
+ * A JSON body that is still the object the handler set, as with a Koa ctx.response or a hand-made
+ * response, is checked as it would be sent: JSON.stringify drops undefined properties and turns
+ * Dates into strings. A body that cannot be serialized (a BigInt) is checked as it is.
+ */
+function asSentJson(response: NormalizedResponse): NormalizedResponse {
+  const { body } = response;
+  if (!isObject(body) || body instanceof Uint8Array || body instanceof ArrayBuffer) return response;
+  if (!isJsonMediaType(response.headers['content-type'])) return response;
+  try {
+    return { ...response, body: JSON.parse(JSON.stringify(body)) as unknown };
+  } catch {
+    return response;
+  }
 }
 
 export function lowerCaseHeaders(headers: unknown): Record<string, string> {

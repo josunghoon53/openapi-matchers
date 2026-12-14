@@ -168,6 +168,42 @@ describe('normalizeResponse with other values', () => {
     expect(normalizeResponse(response)).toEqual({ method: 'GET', url: '/pets', status: 204, headers: { 'content-type': 'text/plain' }, body: undefined });
   });
 
+  it('checks an in-memory JSON body as it would be sent: undefined properties dropped, Dates as strings', () => {
+    const at = new Date('2026-01-02T03:04:05.000Z');
+    const response = {
+      method: 'GET',
+      url: '/pets',
+      status: 200,
+      headers: { 'content-type': 'application/json' },
+      body: { id: 1, tag: undefined, items: [{ name: 'a', note: undefined }], at },
+    };
+    expect(normalizeResponse(response).body).toEqual({ id: 1, items: [{ name: 'a' }], at: '2026-01-02T03:04:05.000Z' });
+    expect(Object.keys(normalizeResponse(response).body as object)).not.toContain('tag');
+  });
+
+  it('reads a Koa ctx.response, whose req has method and path, with the body as it would be sent', () => {
+    const koaResponse = {
+      req: { method: 'POST', path: '/pets' },
+      status: 201,
+      headers: { 'content-type': 'application/json; charset=utf-8' },
+      body: { id: 1, tag: undefined },
+    };
+    expect(normalizeResponse(koaResponse)).toStrictEqual({
+      method: 'POST',
+      url: '/pets',
+      status: 201,
+      headers: { 'content-type': 'application/json; charset=utf-8' },
+      body: { id: 1 },
+    });
+  });
+
+  it('leaves a body that cannot be serialized, and a non-JSON body, as they are', () => {
+    const big = { method: 'GET', url: '/', status: 200, headers: { 'content-type': 'application/json' }, body: { n: 1n } };
+    expect(normalizeResponse(big).body).toEqual({ n: 1n });
+    const text = { method: 'GET', url: '/', status: 200, headers: { 'content-type': 'text/plain' }, body: { a: undefined } };
+    expect(Object.keys(normalizeResponse(text).body as object)).toEqual(['a']);
+  });
+
   it('asks for fromFetch when given a fetch Response', async () => {
     const response = await fetch(`${server.baseUrl}/json`);
     expect(() => normalizeResponse(response)).toThrow(/fromFetch/);
