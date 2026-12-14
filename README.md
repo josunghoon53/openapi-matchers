@@ -52,6 +52,9 @@ If you write tests with a coding agent (Claude Code, Cursor, Codex and others), 
 npx skills add josunghoon53/openapi-matchers
 ```
 
+The skill also ships in the npm package, so `npx skills sync` links it from `node_modules` once the
+package is installed, and keeps it in step with the installed version.
+
 ## Vitest
 
 ```ts

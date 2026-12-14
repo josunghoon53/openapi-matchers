@@ -1,6 +1,6 @@
 {
   "name": "openapi-matchers",
-  "version": "0.5.1",
+  "version": "0.5.2",
   "description": "Vitest and Jest matchers that check HTTP responses against an OpenAPI 3.0/3.1 document",
   "keywords": [
     "openapi",
@@ -8,6 +8,7 @@
     "jest",
     "vitest",
     "jest-openapi",
+    "chai-openapi-response-validator",
     "matchers",
     "toSatisfyApiSpec",
     "msw",
@@ -18,7 +19,9 @@
     "api-testing",
     "contract-testing",
     "response-validation",
-    "json-schema"
+    "json-schema",
+    "openapi-3-1",
+    "agent-skills"
   ],
   "homepage": "https://github.com/josunghoon53/openapi-matchers#readme",
   "bugs": {

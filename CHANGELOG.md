@@ -4,6 +4,21 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [0.5.2] - 2026-12-14
+
+### Changed
+
+- The agent skill applies to contract-test requests in general, not only to projects that already use
+  openapi-matchers: its description names Vitest and Jest contract tests, MSW mock checks, coverage of
+  documented responses and replacing jest-openapi. Its setup step skips the install when the package
+  is already listed and uses the project's package manager.
+- The skill can be installed with `npx skills add josunghoon53/openapi-matchers`, linked from the
+  installed package with `npx skills sync`, or added in Claude Code as a plugin with
+  `/plugin install openapi-matchers --marketplace josunghoon53/openapi-matchers`. The README and
+  `llms.txt` say so.
+- npm keywords include `chai-openapi-response-validator`, `openapi-3-1` and `agent-skills`. No code
+  changes.
+
 ## [0.5.1] - 2026-12-08
 
 ### Changed
@@ -106,6 +121,7 @@ First release.
 - `validateResponse()` for use without a test runner.
 - Fixes for 13 open jest-openapi issues, each with a regression test (see the README).
 
+[0.5.2]: https://github.com/josunghoon53/openapi-matchers/compare/v0.5.1...v0.5.2
 [0.5.1]: https://github.com/josunghoon53/openapi-matchers/compare/v0.5.0...v0.5.1
 [0.5.0]: https://github.com/josunghoon53/openapi-matchers/compare/v0.4.1...v0.5.0
 [0.4.1]: https://github.com/josunghoon53/openapi-matchers/compare/v0.4.0...v0.4.1
