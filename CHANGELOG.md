@@ -4,6 +4,16 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [0.5.3] - 2026-12-14
+
+### Fixed
+
+- A JSON body that is still the object the handler set, such as a Koa `ctx.response` or a hand-made
+  `{ method, url, status, headers, body }` response, is checked as it would be sent: properties whose
+  value is `undefined` are left out and Dates become strings, as `JSON.stringify` does. Before, a key
+  like `limits: undefined` counted as present and failed `additionalProperties: false`. A body that
+  cannot be serialized, such as one with a BigInt, is checked as it is.
+
 ## [0.5.2] - 2026-12-14
 
 ### Changed
@@ -121,6 +131,7 @@ First release.
 - `validateResponse()` for use without a test runner.
 - Fixes for 13 open jest-openapi issues, each with a regression test (see the README).
 
+[0.5.3]: https://github.com/josunghoon53/openapi-matchers/compare/v0.5.2...v0.5.3
 [0.5.2]: https://github.com/josunghoon53/openapi-matchers/compare/v0.5.1...v0.5.2
 [0.5.1]: https://github.com/josunghoon53/openapi-matchers/compare/v0.5.0...v0.5.1
 [0.5.0]: https://github.com/josunghoon53/openapi-matchers/compare/v0.4.1...v0.5.0
